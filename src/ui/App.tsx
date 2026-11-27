@@ -1,0 +1,266 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Position, movesToText, textToMoves } from '../game';
+import {
+  chosenMove,
+  isChosenMove,
+  isMine,
+  newRepertoire,
+  setMove,
+  type NodeRecord,
+  type Repertoire,
+} from '../model';
+import { analyse } from '../progress';
+import { IndexedDbStorage, MemoryStorage, type Storage } from '../storage';
+import { Backup } from './Backup';
+import { Board } from './Board';
+import type { Ctx, Tab } from './context';
+import { NodePanel } from './NodePanel';
+import { OpenList, lineText } from './OpenList';
+import { TreeView } from './TreeView';
+
+const ACTIVE_KEY = 'c4r.activeRepertoire';
+const LINE_KEY = 'c4r.line';
+
+function savedLine(): number[] {
+  try {
+    const moves = textToMoves(localStorage.getItem(LINE_KEY) ?? '');
+    Position.fromMoves(moves);
+    return moves;
+  } catch {
+    return [];
+  }
+}
+
+async function openStorage(): Promise<{ storage: Storage; rep: Repertoire; onDevice: boolean }> {
+  let storage: Storage;
+  let onDevice = true;
+  try {
+    storage = new IndexedDbStorage();
+    await storage.listRepertoires();
+  } catch {
+    storage = new MemoryStorage();
+    onDevice = false;
+  }
+  const metas = await storage.listRepertoires();
+  const wanted = localStorage.getItem(ACTIVE_KEY);
+  const meta = metas.find((m) => m.id === wanted) ?? metas[0];
+  let rep = meta ? await storage.loadRepertoire(meta.id) : null;
+  if (!rep) {
+    rep = newRepertoire('First player', 'first');
+    await storage.saveRepertoire(rep);
+  }
+  localStorage.setItem(ACTIVE_KEY, rep.meta.id);
+  return { storage, rep, onDevice };
+}
+
+export function App() {
+  const storage = useRef<Storage | null>(null);
+  const [rep, setRep] = useState<Repertoire | null>(null);
+  const [onDevice, setOnDevice] = useState(true);
+  // The repertoire is changed in place; this counter tells the screen to redraw.
+  const [version, setVersion] = useState(0);
+  const [moves, setMoves] = useState<number[]>(savedLine);
+  const [future, setFuture] = useState<number[]>([]);
+  const [tab, setTab] = useState<Tab>('board');
+  const [error, setError] = useState<string | null>(null);
+  const askedToPersist = useRef(false);
+
+  useEffect(() => {
+    openStorage().then(
+      (opened) => {
+        storage.current = opened.storage;
+        setOnDevice(opened.onDevice);
+        setRep(opened.rep);
+      },
+      (e: Error) => setError(`Could not open the saved repertoire: ${e.message}`),
+    );
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(LINE_KEY, movesToText(moves));
+  }, [moves]);
+
+  const analysis = useMemo(() => (rep ? analyse(rep) : null), [rep, version]);
+  const pos = useMemo(() => Position.fromMoves(moves), [moves]);
+
+  if (!rep || !analysis) {
+    return <div class="loading">{error ?? 'Loading…'}</div>;
+  }
+
+  const inRepertoire = analysis.info.has(pos.key);
+
+  const goTo = (line: readonly number[]) => {
+    setMoves([...line]);
+    setFuture([]);
+  };
+  const play = (col: number) => {
+    if (!pos.canPlay(col)) return;
+    setMoves([...moves, col]);
+    setFuture(future[0] === col ? future.slice(1) : []);
+  };
+  const back = () => {
+    if (moves.length === 0) return;
+    setFuture([moves[moves.length - 1], ...future]);
+    setMoves(moves.slice(0, -1));
+  };
+  // Forward replays an undone move, or else follows the repertoire's chosen move.
+  const repertoireMove = inRepertoire && isMine(rep, pos) ? chosenMove(rep, pos) : null;
+  const next = future.length > 0 ? future[0] : repertoireMove;
+  const forward = () => {
+    if (next !== null) play(next);
+  };
+
+  const apply = (change: () => NodeRecord) => {
+    try {
+      const node = change();
+      setVersion((v) => v + 1);
+      storage.current!.saveNode(rep.meta, node).catch((e: Error) =>
+        setError(`Saving failed: ${e.message}`),
+      );
+      if (!askedToPersist.current) {
+        askedToPersist.current = true;
+        // Ask the browser not to clear this site's data when space runs low.
+        void navigator.storage?.persist?.().catch(() => false);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const replaceAll = async (reps: Repertoire[]) => {
+    const store = storage.current!;
+    if (!reps.some((r) => r.meta.id === rep.meta.id)) await store.deleteRepertoire(rep.meta.id);
+    for (const r of reps) await store.saveRepertoire(r);
+    localStorage.setItem(ACTIVE_KEY, reps[0].meta.id);
+    setRep(reps[0]);
+    setVersion((v) => v + 1);
+    goTo([]);
+  };
+
+  const ctx: Ctx = { rep, analysis, pos, inRepertoire, goTo, play, apply, replaceAll };
+
+  const pick = (line: number[]) => {
+    goTo(line);
+    setTab('board');
+  };
+
+  // While exploring: how far back the tree is, and whether this move can be kept.
+  let backToTree: number[] | null = null;
+  let keepMove: (() => void) | null = null;
+  if (!inRepertoire) {
+    let p = moves.slice(0, -1);
+    while (!analysis.info.has(Position.fromMoves(p).key)) p = p.slice(0, -1);
+    backToTree = p;
+    const parent = Position.fromMoves(moves.slice(0, -1));
+    const parentInfo = analysis.info.get(parent.key);
+    if (parentInfo?.state === 'unchosen') {
+      const col = moves[moves.length - 1];
+      keepMove = () => apply(() => setMove(rep, parent, col));
+    }
+  }
+
+  const chosenCols =
+    inRepertoire && isMine(rep, pos) && !rep.nodes.get(pos.key)?.winning
+      ? pos.legalMoves().filter((c) => isChosenMove(rep, pos, c))
+      : [];
+  const mine = isMine(rep, pos);
+  const turn = pos.winner
+    ? pos.winner === (rep.meta.side === 'first' ? 1 : 2)
+      ? 'I won'
+      : 'Opponent won'
+    : pos.isFull
+      ? 'Draw'
+      : mine
+        ? 'My turn'
+        : "Opponent's turn";
+
+  return (
+    <div class="app">
+      <header class="top">
+        <h1>{rep.meta.name}</h1>
+        <div class="progress" title="Positions done / all positions in the repertoire">
+          <span>
+            {analysis.done} / {analysis.total} done
+          </span>
+          <progress value={analysis.done} max={analysis.total} />
+        </div>
+      </header>
+
+      {!onDevice && (
+        <div class="banner warn">
+          This browser does not allow saving. Changes are lost when the page closes.
+        </div>
+      )}
+      {error && (
+        <div class="banner warn" role="alert">
+          {error} <button onClick={() => setError(null)}>OK</button>
+        </div>
+      )}
+
+      <main>
+        {tab === 'board' && (
+          <div class="screen board-screen">
+            <div class="turn">
+              <span class={`disc ${pos.toMove === 1 ? 'p1' : 'p2'}`} />
+              <span>{turn}</span>
+              <span class="line">{lineText(moves)}</span>
+            </div>
+            <Board pos={pos} onPlay={play} chosen={chosenCols} />
+            <div class="nav">
+              <button onClick={() => goTo([])} disabled={moves.length === 0}>
+                ⏮ Start
+              </button>
+              <button onClick={back} disabled={moves.length === 0}>
+                ◀ Back
+              </button>
+              <button onClick={forward} disabled={next === null}>
+                Forward ▶
+              </button>
+            </div>
+            {backToTree && (
+              <div class="banner outside" role="status">
+                <span>
+                  <b>Outside the repertoire.</b> Nothing is saved while exploring.
+                </span>
+                <div class="banner-actions">
+                  {keepMove && (
+                    <button onClick={keepMove}>
+                      Choose {moves[moves.length - 1] + 1} as my move
+                    </button>
+                  )}
+                  <button class="primary" onClick={() => goTo(backToTree!)}>
+                    Back to the tree
+                  </button>
+                </div>
+              </div>
+            )}
+            <NodePanel ctx={ctx} />
+          </div>
+        )}
+        {tab === 'open' && <OpenList ctx={ctx} onPick={pick} />}
+        {tab === 'tree' && <TreeView ctx={ctx} onPick={pick} />}
+        {tab === 'backup' && <Backup ctx={ctx} />}
+      </main>
+
+      <nav class="tabs">
+        {(
+          [
+            ['board', 'Board'],
+            ['open', `Open (${analysis.open.length})`],
+            ['tree', 'Tree'],
+            ['backup', 'Backup'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            class={tab === id ? 'on' : ''}
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
