@@ -80,6 +80,28 @@ export function Backup({ ctx }: { ctx: Ctx }) {
           {message.text}
         </p>
       )}
+      <section class="panel muted">
+        <h2>About</h2>
+        <p>
+          The solver follows the algorithm published by Pascal Pons and uses his opening book,
+          unmodified, from his{' '}
+          <a href="https://github.com/PascalPons/connect4" target="_blank" rel="noreferrer">
+            Connect 4 Game Solver
+          </a>
+          .
+        </p>
+        <p>
+          Free software under the GNU AGPL v3.{' '}
+          <a
+            href="https://github.com/ischulden/connect4-repertoire"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Source code
+          </a>
+          .
+        </p>
+      </section>
     </div>
   );
 }

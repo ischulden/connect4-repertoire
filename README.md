@@ -104,3 +104,12 @@ winning.
 ```
 
 Version 1 files (which had `"refuted": { "1": "reason" }` instead of `replies`) are still read.
+
+## Licence and credits
+
+This project is free software under the GNU Affero General Public License, version 3; see
+[LICENSE](LICENSE).
+
+The solver follows the algorithm published by Pascal Pons in his tutorial
+(http://blog.gamesolver.org), and the app uses his opening book, unmodified, from his Connect 4
+Game Solver (https://github.com/PascalPons/connect4, AGPL v3, Copyright (C) 2017-2019 Pascal Pons).
