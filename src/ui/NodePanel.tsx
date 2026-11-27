@@ -163,16 +163,22 @@ function MyMovePlayed({ ctx, last }: { ctx: Ctx; last: NonNullable<LastMove> }) 
 
 /** The move just played is an opponent reply: its note, and "refuted". */
 function ReplyPlayed({ ctx, last }: { ctx: Ctx; last: NonNullable<LastMove> }) {
-  const { rep, apply } = ctx;
+  const { rep, analysis, apply } = ctx;
   const { parent, col } = last;
   const node = rep.nodes.get(parent.key);
   const record = replyRecord(rep, parent, col);
+  // Resolved either by hand ("refuted") or by the line under it being done.
+  const lineDone = analysis.info.get(parent.play(col).key)?.done ?? false;
   return (
     <section class="panel played">
       <h2>
         <span class={`disc ${parent.toMove === 1 ? 'p1' : 'p2'}`} />
-        Opponent played column {col + 1}
-        {record.refuted && <span class="chip done">Refuted</span>}
+        Opponent played column {col + 1}{' '}
+        {record.refuted ? (
+          <span class="chip done">Refuted</span>
+        ) : (
+          <StatusChip done={lineDone} />
+        )}
       </h2>
       <NoteBox
         value={record.note}
@@ -305,9 +311,11 @@ function OpponentTurn({ ctx }: { ctx: Ctx }) {
                     <span class="chip done">Refuted</span>
                   ) : r.state === 'new' ? (
                     'Not looked at yet'
+                  ) : childDone ? (
+                    <StatusChip done />
                   ) : (
                     <>
-                      Continued <StatusChip done={childDone} />
+                      Continued <StatusChip done={false} />
                     </>
                   )}
                 </span>
