@@ -1,7 +1,7 @@
 // Where repertoires are kept. The app talks only to the Storage interface, so
 // a cloud-synced implementation can replace or wrap the on-device one later.
 
-import type { NodeRecord, Repertoire, RepertoireMeta } from './model';
+import { upgradeNode, type NodeRecord, type Repertoire, type RepertoireMeta } from './model';
 
 export interface Storage {
   listRepertoires(): Promise<RepertoireMeta[]>;
@@ -107,7 +107,8 @@ export class IndexedDbStorage implements Storage {
         const nodes = new Map<string, NodeRecord>();
         for (const stored of nodesReq.result as StoredNode[]) {
           const { repertoireId: _id, ...node } = stored;
-          nodes.set(node.key, node);
+          // Data saved by an earlier version of the app keeps loading.
+          nodes.set(node.key, upgradeNode(node));
         }
         resolve({ meta, nodes });
       };

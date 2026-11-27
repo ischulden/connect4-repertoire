@@ -4,6 +4,9 @@ A personal notebook for a Connect 4 opening repertoire. See [SPEC.md](SPEC.md) f
 meant to do. This is slice 1: the tree, notes, computed progress, open-work list, tree view, and
 export/import. No solver and no cloud sync yet.
 
+On the board, tapping a column plays the move. On your own turn inside the repertoire the tapped
+column becomes your move; turn on "Explore" to try moves without saving them.
+
 ## Run it
 
 Needs Node.js 20 or newer.
@@ -57,20 +60,27 @@ Vite + TypeScript + Preact, no server.
 ## Export file
 
 One JSON file. Each node is identified by `line`, a move order from the empty board with columns
-1-7; `move` and the keys of `refuted` are columns on that same board.
+1-7; `move` and the keys of `replies` are columns on that same board. `winning` ends the line:
+with a `move` it means "play this, then it is an easy win", without one the position itself is
+winning.
 
 ```json
 {
   "format": "connect4-repertoire",
-  "version": 1,
+  "version": 2,
   "repertoires": [{
     "name": "First player",
     "side": "first",
     "nodes": [
       { "line": "", "move": 4, "note": "Centre." },
-      { "line": "4", "note": "Only 4 needs work.", "refuted": { "1": "Loses the centre." } },
-      { "line": "44", "winning": true, "note": "Why it wins." }
+      { "line": "4", "note": "Only 4 needs work.", "replies": {
+          "1": { "note": "Loses the centre.", "refuted": true },
+          "3": { "note": "The main line." } } },
+      { "line": "43", "move": 4, "winning": true, "note": "Easy win after this." },
+      { "line": "44", "winning": true, "note": "Winning whatever I play." }
     ]
   }]
 }
 ```
+
+Version 1 files (which had `"refuted": { "1": "reason" }` instead of `replies`) are still read.

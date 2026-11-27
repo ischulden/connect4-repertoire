@@ -1,18 +1,19 @@
 // Computed progress: which positions belong to the repertoire, and which are done.
 //
 // Rules (from SPEC.md):
-// - my position is done when it is marked winning, or its chosen move leads to
-//   a done opponent position;
+// - my position is done when it is marked winning (with or without a chosen
+//   move: "easy win from here"), or its chosen move leads to a done opponent
+//   position;
 // - an opponent position is done when every legal reply is refuted or leads to
 //   a done position;
 // - anything else is open.
 // A finished game counts as done only if the repertoire's side won it.
 
 import { Position } from './game';
-import { chosenMove, hasContent, isMine, refutation, sidePlayer, type Repertoire } from './model';
+import { chosenMove, hasContent, isMine, replyRecord, sidePlayer, type Repertoire } from './model';
 
 export type NodeState =
-  | 'winning' // my position, marked as winning
+  | 'winning' // my position, marked as winning; with or without a chosen move
   | 'chosen' // my position with a chosen move
   | 'unchosen' // my position, nothing decided yet: this is the work to do
   | 'replies' // opponent position
@@ -44,8 +45,8 @@ export interface Reply {
   /** Column index on the board it was asked for. */
   col: number;
   state: ReplyState;
-  /** The refutation text when refuted. */
-  text: string | null;
+  /** The note on the reply; for a refuted reply, why it loses. */
+  note: string;
   child: Position;
 }
 
@@ -53,10 +54,13 @@ export interface Reply {
 export function replies(rep: Repertoire, pos: Position): Reply[] {
   return pos.distinctMoves().map((col) => {
     const child = pos.play(col);
-    const text = refutation(rep, pos, col);
-    const state: ReplyState =
-      text !== null ? 'refuted' : hasContent(rep.nodes.get(child.key)) ? 'continued' : 'new';
-    return { col, state, text, child };
+    const record = replyRecord(rep, pos, col);
+    const state: ReplyState = record.refuted
+      ? 'refuted'
+      : hasContent(rep.nodes.get(child.key))
+        ? 'continued'
+        : 'new';
+    return { col, state, note: record.note, child };
   });
 }
 

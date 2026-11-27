@@ -12,8 +12,11 @@ export interface Ctx {
   pos: Position;
   /** Does the position on the board belong to the repertoire? */
   inRepertoire: boolean;
+  /** Exploring: taps on my turn are not saved as my move. */
+  explore: boolean;
   /** Show a position on the board screen. */
   goTo: (moves: readonly number[]) => void;
+  /** Plays a move on the board without changing the repertoire. */
   play: (col: number) => void;
   /** Runs one change to the repertoire and saves the changed node. */
   apply: (change: () => NodeRecord) => void;

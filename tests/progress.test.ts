@@ -4,10 +4,10 @@ import {
   chosenMove,
   isChosenMove,
   newRepertoire,
-  refutation,
+  replyRecord,
   setMove,
   setNote,
-  setRefuted,
+  setReply,
   setWinning,
   type Repertoire,
 } from '../src/model';
@@ -15,6 +15,13 @@ import { analyse, replies } from '../src/progress';
 
 const at = (line: string) => Position.fromMoves(textToMoves(line));
 const col = (n: number) => n - 1;
+
+const refute = (rep: Repertoire, pos: Position, c: number, why: string) =>
+  setReply(rep, pos, c, { note: why, refuted: true });
+const refutation = (rep: Repertoire, pos: Position, c: number) => {
+  const r = replyRecord(rep, pos, c);
+  return r.refuted ? r.note : null;
+};
 
 /** First-player repertoire: 4 chosen at the start. */
 function centreRepertoire(): Repertoire {
@@ -61,9 +68,9 @@ describe('progress rules', () => {
   it('an opponent position is done only when every reply is refuted or done', () => {
     const rep = centreRepertoire();
     const after4 = at('4');
-    setRefuted(rep, after4, col(1), 'Too far from the centre.');
-    setRefuted(rep, after4, col(2), '');
-    setRefuted(rep, after4, col(3), 'Loses to 4.');
+    refute(rep, after4, col(1), 'Too far from the centre.');
+    refute(rep, after4, col(2), '');
+    refute(rep, after4, col(3), 'Loses to 4.');
     let a = analyse(rep);
     expect(a.info.get(after4.key)!.done).toBe(false);
     expect(a.open.map((n) => n.path)).toEqual([[3, 3]]);
@@ -80,7 +87,7 @@ describe('progress rules', () => {
   it('my position is done only when the chosen move leads to a done position', () => {
     const rep = centreRepertoire();
     const after4 = at('4');
-    for (const c of [1, 2, 3]) setRefuted(rep, after4, col(c), 'x');
+    for (const c of [1, 2, 3]) refute(rep, after4, col(c), 'x');
     setMove(rep, at('44'), col(4));
     let a = analyse(rep);
     expect(a.info.get(at('44').key)!.state).toBe('chosen');
@@ -89,7 +96,7 @@ describe('progress rules', () => {
 
     // Close every reply to 444.
     const after444 = at('444');
-    for (const r of replies(rep, after444)) setRefuted(rep, after444, r.col, 'x');
+    for (const r of replies(rep, after444)) refute(rep, after444, r.col, 'x');
     a = analyse(rep);
     expect(a.info.get(at('44').key)!.done).toBe(true);
     expect(a.info.get(at('').key)!.done).toBe(true);
@@ -98,9 +105,9 @@ describe('progress rules', () => {
   it('removing a refutation reopens the branch', () => {
     const rep = centreRepertoire();
     const after4 = at('4');
-    for (const c of [1, 2, 3, 4]) setRefuted(rep, after4, col(c), 'x');
+    for (const c of [1, 2, 3, 4]) refute(rep, after4, col(c), 'x');
     expect(analyse(rep).open).toEqual([]);
-    setRefuted(rep, after4, col(2), null);
+    setReply(rep, after4, col(2), { refuted: false });
     const a = analyse(rep);
     expect(a.open.length).toBe(1);
     expect(a.info.get(at('').key)!.done).toBe(false);
@@ -109,7 +116,7 @@ describe('progress rules', () => {
   it('a refutation on a symmetric board covers the mirror reply too', () => {
     const rep = centreRepertoire();
     const after4 = at('4');
-    setRefuted(rep, after4, col(7), 'Edge.');
+    refute(rep, after4, col(7), 'Edge.');
     expect(refutation(rep, after4, col(1))).toBe('Edge.');
     expect(refutation(rep, after4, col(7))).toBe('Edge.');
     expect(refutation(rep, after4, col(2))).toBeNull();
@@ -181,16 +188,125 @@ describe('progress rules', () => {
     expect(a.total).toBe(5);
     expect(a.open.length).toBe(4);
     expect(() => setMove(rep, at(''), col(4))).toThrow();
-    for (const c of [1, 2, 3]) setRefuted(rep, at(''), col(c), 'x');
+    for (const c of [1, 2, 3]) refute(rep, at(''), col(c), 'x');
     setWinning(rep, at('4'), true);
     a = analyse(rep);
     expect(a.done).toBe(a.total);
   });
 
+  it('a chosen move marked as an easy win is done and its replies need no covering', () => {
+    const rep = centreRepertoire();
+    const after4 = at('4');
+    for (const c of [1, 2, 3]) refute(rep, after4, col(c), 'x');
+    setMove(rep, at('44'), col(4));
+    let a = analyse(rep);
+    expect(a.info.get(at('44').key)!.done).toBe(false);
+    expect(a.info.has(at('444').key)).toBe(true);
+    const before = a.total;
+
+    setWinning(rep, at('44'), true);
+    a = analyse(rep);
+    const node = a.info.get(at('44').key)!;
+    expect(node.state).toBe('winning');
+    expect(node.done).toBe(true);
+    // The position after my move, and the replies to it, are not part of the tree.
+    expect(a.info.has(at('444').key)).toBe(false);
+    expect(a.total).toBeLessThan(before);
+    expect(a.open).toEqual([]);
+    expect(a.done).toBe(a.total);
+    // The move is still there, next to the mark.
+    expect(chosenMove(rep, at('44'))).toBe(col(4));
+
+    // Taking the mark away opens the replies again; the move stays.
+    setWinning(rep, at('44'), false);
+    a = analyse(rep);
+    expect(a.info.get(at('44').key)!.state).toBe('chosen');
+    expect(a.info.get(at('44').key)!.done).toBe(false);
+    expect(a.total).toBe(before);
+  });
+
+  it('the easy-win mark belongs to its move', () => {
+    const rep = centreRepertoire();
+    setMove(rep, at('44'), col(4));
+    setWinning(rep, at('44'), true);
+    // Choosing the same move again (also by its mirror, were the board symmetric) keeps it.
+    setMove(rep, at('44'), col(4));
+    expect(rep.nodes.get(at('44').key)).toMatchObject({ move: 4, winning: true });
+    // Another move was never claimed to win.
+    setMove(rep, at('44'), col(3));
+    expect(rep.nodes.get(at('44').key)!.winning).toBeUndefined();
+    expect(analyse(rep).info.get(at('44').key)!.state).toBe('chosen');
+    // Clearing the move does not turn it into "the position is winning".
+    setWinning(rep, at('44'), true);
+    setMove(rep, at('44'), null);
+    expect(rep.nodes.get(at('44').key)).not.toHaveProperty('winning');
+    expect(rep.nodes.get(at('44').key)).not.toHaveProperty('move');
+    // A position marked winning with no move keeps the mark when a move is added.
+    setWinning(rep, at('44'), true);
+    setMove(rep, at('44'), col(4));
+    expect(rep.nodes.get(at('44').key)).toMatchObject({ move: 4, winning: true });
+  });
+
+  it('changing one thing about a reply keeps the other', () => {
+    const rep = centreRepertoire();
+    const after4 = at('4');
+    refute(rep, after4, col(1), 'Edge.');
+    setReply(rep, after4, col(1), { note: 'Still the edge.', refuted: undefined });
+    expect(replyRecord(rep, after4, col(1))).toEqual({ note: 'Still the edge.', refuted: true });
+    setReply(rep, after4, col(1), { note: undefined, refuted: false });
+    expect(replyRecord(rep, after4, col(1))).toEqual({ note: 'Still the edge.' });
+    // What replyRecord returns is a copy.
+    replyRecord(rep, after4, col(1)).note = 'changed';
+    expect(replyRecord(rep, after4, col(1)).note).toBe('Still the edge.');
+  });
+
+  it('a note on a reply does not change its state or the progress', () => {
+    const rep = centreRepertoire();
+    const after4 = at('4');
+    const before = analyse(rep);
+    setReply(rep, after4, col(3), { note: 'The main line.' });
+    expect(replyRecord(rep, after4, col(3))).toEqual({ note: 'The main line.' });
+    // Seen from the mirror reply too: the board is symmetric.
+    expect(replyRecord(rep, after4, col(5)).note).toBe('The main line.');
+    expect(replies(rep, after4).find((r) => r.col === col(3))).toMatchObject({
+      state: 'new',
+      note: 'The main line.',
+    });
+    const after = analyse(rep);
+    expect(after.total).toBe(before.total);
+    expect(after.done).toBe(before.done);
+
+    // Refuting keeps the note; un-refuting keeps it too.
+    setReply(rep, after4, col(3), { refuted: true });
+    expect(replyRecord(rep, after4, col(3))).toEqual({ note: 'The main line.', refuted: true });
+    expect(analyse(rep).total).toBe(before.total - 1);
+    setReply(rep, after4, col(3), { refuted: false });
+    expect(replyRecord(rep, after4, col(3))).toEqual({ note: 'The main line.' });
+
+    // A continued reply can carry a note as well.
+    setMove(rep, at('43'), col(4));
+    expect(replies(rep, after4).find((r) => r.col === col(3))).toMatchObject({
+      state: 'continued',
+      note: 'The main line.',
+    });
+
+    // Clearing the note of a plain reply leaves nothing stored.
+    setReply(rep, after4, col(3), { note: '' });
+    expect(rep.nodes.get(after4.key)!.replies).toBeUndefined();
+  });
+
+  it('a reply note follows the position into its mirror image', () => {
+    const rep = centreRepertoire();
+    setMove(rep, at('43'), col(2));
+    setReply(rep, at('432'), col(1), { note: 'Under my disc.' });
+    expect(replyRecord(rep, at('456'), col(7)).note).toBe('Under my disc.');
+    expect(replyRecord(rep, at('456'), col(1)).note).toBe('');
+  });
+
   it('reports reply states', () => {
     const rep = centreRepertoire();
     const after4 = at('4');
-    setRefuted(rep, after4, col(1), 'Edge.');
+    refute(rep, after4, col(1), 'Edge.');
     setNote(rep, at('43'), 'Thinking about it.');
     const states = Object.fromEntries(replies(rep, after4).map((r) => [r.col + 1, r.state]));
     expect(states).toEqual({ 1: 'refuted', 2: 'new', 3: 'continued', 4: 'new' });
@@ -200,7 +316,8 @@ describe('progress rules', () => {
     const rep = centreRepertoire();
     expect(() => setMove(rep, at('4'), col(4))).toThrow();
     expect(() => setWinning(rep, at('4'), true)).toThrow();
-    expect(() => setRefuted(rep, at(''), col(4), 'x')).toThrow();
+    expect(() => refute(rep, at(''), col(4), 'x')).toThrow();
+    expect(() => setWinning(rep, at('4545454'), true)).toThrow();
     expect(() => setMove(rep, at('444444'), col(4))).toThrow();
   });
 });

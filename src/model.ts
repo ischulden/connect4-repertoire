@@ -30,27 +30,56 @@ export interface RepertoireMeta {
   updatedAt: string;
 }
 
+/** What is saved about one opponent reply. */
+export interface ReplyRecord {
+  /** Free text about the reply. For a refuted reply: why it loses easily. */
+  note: string;
+  /** The reply loses easily; it needs no further tree. */
+  refuted?: boolean;
+}
+
 export interface NodeRecord {
   /** Canonical position key. Derived from `line`; never written to the export file. */
   key: string;
   /** The move order this position was first saved with, e.g. "4435". */
   line: string;
-  /** Free text. On my position: why the move. On an opponent position: about the replies. */
+  /**
+   * Free text. On my position: why the chosen move (or why the position is
+   * winning). On an opponent position: about the replies in general.
+   */
   note: string;
   /** My position only: the one chosen move, column 1..7 on the board of `line`. */
   move?: number;
-  /** My position only: marked as winning; the line ends here. */
+  /**
+   * My position only: the line ends here as won. With a `move`: "play this,
+   * and it is an easy win from there"; the replies need no covering. Without
+   * a `move`: the position itself is marked as winning.
+   */
   winning?: boolean;
   /**
-   * Opponent position only: replies that lose easily, column ("1".."7" on the
-   * board of `line`) -> why. On a symmetric board a reply and its mirror are
-   * one reply and only one of the two columns is listed.
-   * A reply that is not listed here is "continued" if its child position has
-   * anything saved, otherwise "not looked at yet".
+   * Opponent position only: what is saved per reply, by column ("1".."7" on
+   * the board of `line`). On a symmetric board a reply and its mirror are one
+   * reply and only one of the two columns is listed.
+   * A reply that is not refuted is "continued" if its child position has
+   * anything saved, otherwise "not looked at yet"; that is not stored.
    */
-  refuted?: Record<string, string>;
+  replies?: Record<string, ReplyRecord>;
   /** ISO time of the last change; lets a later cloud sync keep the newer copy. */
   updatedAt: string;
+}
+
+/**
+ * Brings a node saved by an earlier version of the app up to date.
+ * Version 1 kept refuted replies as `refuted: { column: reason }`.
+ */
+export function upgradeNode(stored: NodeRecord & { refuted?: Record<string, string> }): NodeRecord {
+  if (stored.refuted === undefined) return stored;
+  const { refuted, ...node } = stored;
+  const replies: Record<string, ReplyRecord> = { ...(node.replies ?? {}) };
+  for (const [col, why] of Object.entries(refuted)) {
+    replies[col] = { note: replies[col]?.note || why, refuted: true };
+  }
+  return Object.keys(replies).length > 0 ? { ...node, replies } : node;
 }
 
 export interface Repertoire {
@@ -85,7 +114,7 @@ export function hasContent(node: NodeRecord | undefined): boolean {
     node.note.trim() !== '' ||
     node.move !== undefined ||
     node.winning === true ||
-    (node.refuted !== undefined && Object.keys(node.refuted).length > 0)
+    (node.replies !== undefined && Object.keys(node.replies).length > 0)
   );
 }
 
@@ -127,22 +156,21 @@ export function isChosenMove(rep: Repertoire, pos: Position, col: number): boole
 }
 
 /** The stored id of a reply, looking at the mirror column too on a symmetric board. */
-function refutedId(node: NodeRecord, pos: Position, col: number): string | null {
+function replyId(node: NodeRecord, pos: Position, col: number): string | null {
   const own = String(flipCol(node, pos, col) + 1);
-  if (node.refuted?.[own] !== undefined) return own;
+  if (node.replies?.[own] !== undefined) return own;
   if (pos.orientation === 'symmetric') {
     const other = String(mirrorCol(col) + 1);
-    if (node.refuted?.[other] !== undefined) return other;
+    if (node.replies?.[other] !== undefined) return other;
   }
   return null;
 }
 
-/** The refutation text of a reply (column index on this board), or null if not refuted. */
-export function refutation(rep: Repertoire, pos: Position, col: number): string | null {
+/** What is saved about a reply (column index on this board). */
+export function replyRecord(rep: Repertoire, pos: Position, col: number): ReplyRecord {
   const node = rep.nodes.get(pos.key);
-  if (!node) return null;
-  const id = refutedId(node, pos, col);
-  return id === null ? null : node.refuted![id];
+  const id = node ? replyId(node, pos, col) : null;
+  return id === null ? { note: '' } : { ...node!.replies![id] };
 }
 
 // ---- Changing a node. Each returns the new record; the caller saves it. ----
@@ -167,43 +195,53 @@ export function setNote(rep: Repertoire, pos: Position, note: string): NodeRecor
   return commit(rep, node);
 }
 
-/** `col` is a column index on this board, or null to clear the choice. */
+/**
+ * `col` is a column index on this board, or null to clear the choice.
+ * An "easy win" mark belongs to the move it was given to: replacing or
+ * clearing that move takes the mark away.
+ */
 export function setMove(rep: Repertoire, pos: Position, col: number | null): NodeRecord {
   if (!isMine(rep, pos)) throw new Error('A move can only be chosen on my own turn');
+  if (col !== null && !pos.canPlay(col)) throw new Error(`Column ${col + 1} cannot be played here`);
   const node = baseNode(rep, pos);
-  if (col === null) {
-    delete node.move;
-  } else {
-    if (!pos.canPlay(col)) throw new Error(`Column ${col + 1} cannot be played here`);
-    node.move = flipCol(node, pos, col) + 1;
-  }
+  const same = col !== null && isChosenMove(rep, pos, col);
+  if (node.move !== undefined && !same) delete node.winning;
+  if (col === null) delete node.move;
+  else if (!same) node.move = flipCol(node, pos, col) + 1;
   return commit(rep, node);
 }
 
 export function setWinning(rep: Repertoire, pos: Position, winning: boolean): NodeRecord {
   if (!isMine(rep, pos)) throw new Error('Only my own position can be marked as winning');
+  if (pos.isOver) throw new Error('The game is already over here');
   const node = baseNode(rep, pos);
   if (winning) node.winning = true;
   else delete node.winning;
   return commit(rep, node);
 }
 
-/** `text` null removes the refutation; an empty string is a refutation without a reason. */
-export function setRefuted(
+/** Changes the note and/or the refuted mark of one reply (column index on this board). */
+export function setReply(
   rep: Repertoire,
   pos: Position,
   col: number,
-  text: string | null,
+  change: Partial<ReplyRecord>,
 ): NodeRecord {
-  if (isMine(rep, pos)) throw new Error('Only an opponent reply can be refuted');
+  if (isMine(rep, pos)) throw new Error('Only an opponent reply can carry this');
   if (!pos.canPlay(col)) throw new Error(`Column ${col + 1} cannot be played here`);
   const node = baseNode(rep, pos);
-  const refuted = { ...(node.refuted ?? {}) };
-  const existing = refutedId(node, pos, col);
-  if (existing !== null) delete refuted[existing];
-  if (text !== null) refuted[String(flipCol(node, pos, col) + 1)] = text;
-  if (Object.keys(refuted).length > 0) node.refuted = refuted;
-  else delete node.refuted;
+  const replies = { ...(node.replies ?? {}) };
+  const existing = replyId(node, pos, col);
+  const id = existing ?? String(flipCol(node, pos, col) + 1);
+  const next: ReplyRecord = { note: '', ...(existing !== null ? replies[existing] : {}) };
+  // Only what the caller really gave changes; the rest is kept.
+  if (change.note !== undefined) next.note = change.note;
+  if (change.refuted !== undefined) next.refuted = change.refuted;
+  if (!next.refuted) delete next.refuted;
+  if (next.note === '' && !next.refuted) delete replies[id];
+  else replies[id] = next;
+  if (Object.keys(replies).length > 0) node.replies = replies;
+  else delete node.replies;
   return commit(rep, node);
 }
 

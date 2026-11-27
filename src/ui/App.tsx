@@ -14,7 +14,7 @@ import { IndexedDbStorage, MemoryStorage, type Storage } from '../storage';
 import { Backup } from './Backup';
 import { Board } from './Board';
 import type { Ctx, Tab } from './context';
-import { NodePanel } from './NodePanel';
+import { NodePanel, lastMove } from './NodePanel';
 import { OpenList, lineText } from './OpenList';
 import { TreeView } from './TreeView';
 
@@ -63,6 +63,10 @@ export function App() {
   const [future, setFuture] = useState<number[]>([]);
   const [tab, setTab] = useState<Tab>('board');
   const [error, setError] = useState<string | null>(null);
+  // Exploring: moves tapped on my turn are tried out, not saved as my move.
+  const [explore, setExplore] = useState(false);
+  // A tapped column that would replace the chosen move, waiting for an answer.
+  const [replacing, setReplacing] = useState<number | null>(null);
   const askedToPersist = useRef(false);
 
   useEffect(() => {
@@ -137,7 +141,31 @@ export function App() {
     goTo([]);
   };
 
-  const ctx: Ctx = { rep, analysis, pos, inRepertoire, goTo, play, apply, replaceAll };
+  // A tap on the board. On my turn inside the repertoire it is my move: it is
+  // saved and played at once. Replacing an earlier choice asks first.
+  const tap = (col: number) => {
+    if (!pos.canPlay(col)) return;
+    const node = rep.nodes.get(pos.key);
+    const decided = node?.winning === true && node.move === undefined;
+    if (inRepertoire && isMine(rep, pos) && !explore && !decided && !isChosenMove(rep, pos, col)) {
+      if (chosenMove(rep, pos) !== null) {
+        setReplacing(col);
+        return;
+      }
+      apply(() => setMove(rep, pos, col));
+    }
+    play(col);
+  };
+  const answerReplace = (answer: 'replace' | 'try' | 'cancel') => {
+    const col = replacing;
+    setReplacing(null);
+    if (col === null || answer === 'cancel') return;
+    if (answer === 'replace') apply(() => setMove(rep, pos, col));
+    play(col);
+  };
+
+  const ctx: Ctx = { rep, analysis, pos, inRepertoire, explore, goTo, play, apply, replaceAll };
+  const last = lastMove(ctx);
 
   const pick = (line: number[]) => {
     goTo(line);
@@ -147,7 +175,7 @@ export function App() {
   // While exploring: how far back the tree is, and whether this move can be kept.
   let backToTree: number[] | null = null;
   let keepMove: (() => void) | null = null;
-  if (!inRepertoire) {
+  if (!inRepertoire && !last?.closed) {
     let p = moves.slice(0, -1);
     while (!analysis.info.has(Position.fromMoves(p).key)) p = p.slice(0, -1);
     backToTree = p;
@@ -160,7 +188,7 @@ export function App() {
   }
 
   const chosenCols =
-    inRepertoire && isMine(rep, pos) && !rep.nodes.get(pos.key)?.winning
+    inRepertoire && isMine(rep, pos)
       ? pos.legalMoves().filter((c) => isChosenMove(rep, pos, c))
       : [];
   const mine = isMine(rep, pos);
@@ -205,7 +233,7 @@ export function App() {
               <span>{turn}</span>
               <span class="line">{lineText(moves)}</span>
             </div>
-            <Board pos={pos} onPlay={play} chosen={chosenCols} />
+            <Board pos={pos} onPlay={tap} chosen={chosenCols} />
             <div class="nav">
               <button onClick={() => goTo([])} disabled={moves.length === 0}>
                 ⏮ Start
@@ -216,7 +244,27 @@ export function App() {
               <button onClick={forward} disabled={next === null}>
                 Forward ▶
               </button>
+              <button
+                class={explore ? 'on' : ''}
+                aria-pressed={explore}
+                title="Try moves without saving them"
+                onClick={() => setExplore(!explore)}
+              >
+                Explore
+              </button>
             </div>
+            {explore && !backToTree && (
+              <div class="banner outside" role="status">
+                <span>
+                  <b>Exploring.</b> Moves you tap are not saved as your moves.
+                </span>
+                <div class="banner-actions">
+                  <button class="primary" onClick={() => setExplore(false)}>
+                    Stop exploring
+                  </button>
+                </div>
+              </div>
+            )}
             {backToTree && (
               <div class="banner outside" role="status">
                 <span>
@@ -228,19 +276,51 @@ export function App() {
                       Choose {moves[moves.length - 1] + 1} as my move
                     </button>
                   )}
-                  <button class="primary" onClick={() => goTo(backToTree!)}>
+                  <button
+                    class="primary"
+                    onClick={() => {
+                      setExplore(false);
+                      goTo(backToTree!);
+                    }}
+                  >
                     Back to the tree
                   </button>
                 </div>
               </div>
             )}
-            <NodePanel ctx={ctx} />
+            <NodePanel ctx={ctx} last={last} />
           </div>
         )}
         {tab === 'open' && <OpenList ctx={ctx} onPick={pick} />}
         {tab === 'tree' && <TreeView ctx={ctx} onPick={pick} />}
         {tab === 'backup' && <Backup ctx={ctx} />}
       </main>
+
+      {replacing !== null && (
+        <div class="dialog-back" onClick={() => answerReplace('cancel')}>
+          <div
+            class="dialog"
+            role="alertdialog"
+            aria-labelledby="replace-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="replace-title">Replace my move?</h2>
+            <p>
+              My move here is column {(chosenMove(rep, pos) ?? 0) + 1}. Making column{' '}
+              {replacing + 1} my move takes everything analysed after column{' '}
+              {(chosenMove(rep, pos) ?? 0) + 1} out of the tree. It stays saved and comes back if
+              you choose that move again.
+            </p>
+            <button class="primary" onClick={() => answerReplace('replace')}>
+              Replace with column {replacing + 1}
+            </button>
+            <button onClick={() => answerReplace('try')}>
+              Just try column {replacing + 1}, do not save
+            </button>
+            <button onClick={() => answerReplace('cancel')}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       <nav class="tabs">
         {(

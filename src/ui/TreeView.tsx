@@ -90,7 +90,8 @@ function LinkRow(props: { s: Shared; label: string; targetKey: string; children?
 }
 
 /** One of my positions: "reply → my move", then the replies to my move. */
-function MyRow({ s, pos, label }: { s: Shared; pos: Position; label: string }) {
+function MyRow(props: { s: Shared; pos: Position; label: string; replyNote?: string }) {
+  const { s, pos, label } = props;
   const { rep, analysis } = s.ctx;
   const info = analysis.info.get(pos.key);
   if (!info) return null;
@@ -100,9 +101,13 @@ function MyRow({ s, pos, label }: { s: Shared; pos: Position; label: string }) {
 
   const node = rep.nodes.get(pos.key);
   const move = info.state === 'chosen' ? chosenMove(rep, pos) : null;
+  // "winning" with a move: play it, then it is an easy win.
+  const winningMove = info.state === 'winning' ? chosenMove(rep, pos) : null;
   const answer =
     info.state === 'winning'
-      ? 'winning'
+      ? winningMove !== null
+        ? `${winningMove + 1}, easy win`
+        : 'winning'
       : info.state === 'lost'
         ? 'lost'
         : info.state === 'draw'
@@ -111,6 +116,7 @@ function MyRow({ s, pos, label }: { s: Shared; pos: Position; label: string }) {
             ? String(move + 1)
             : '?';
   const id = rowId(pos.moves);
+  const snippet = [props.replyNote, node?.note].filter(Boolean).join(' · ');
   const child = move !== null ? pos.play(move) : null;
   const expandable = child !== null && !child.isOver;
   const open = expandable && (s.toggled.get(id) ?? !info.done);
@@ -132,7 +138,7 @@ function MyRow({ s, pos, label }: { s: Shared; pos: Position; label: string }) {
             {label} → <b class={`answer ${info.state}`}>{answer}</b>
             {child?.winner ? ' wins' : ''}
           </span>
-          {node?.note && <span class="snippet">{node.note}</span>}
+          {snippet && <span class="snippet">{snippet}</span>}
         </button>
         <button class="go" aria-label="Show on the board" onClick={() => s.onPick([...pos.moves])}>
           ›
@@ -170,11 +176,11 @@ function ReplyRows({ s, pos }: { s: Shared; pos: Position }) {
             <Mark done={true} />
             <button class="row-main" onClick={() => s.onPick([...pos.moves])}>
               <span class="label">{label(r.col)} ✗</span>
-              <span class="snippet">{r.text || 'refuted'}</span>
+              <span class="snippet">{r.note || 'refuted'}</span>
             </button>
           </div>
         ) : (
-          <MyRow key={r.col} s={s} pos={r.child} label={label(r.col)} />
+          <MyRow key={r.col} s={s} pos={r.child} label={label(r.col)} replyNote={r.note} />
         ),
       )}
     </>

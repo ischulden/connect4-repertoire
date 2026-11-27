@@ -1,42 +1,57 @@
 // Export and import of repertoires as one JSON file.
 //
-// File format, version 1 (also the target of the later Word import):
+// File format, version 2 (also the target of the later Word import):
 //
 // {
 //   "format": "connect4-repertoire",
-//   "version": 1,
+//   "version": 2,
 //   "exportedAt": "2026-11-27T10:00:00.000Z",
 //   "repertoires": [{
 //     "id": "…", "name": "First player", "side": "first",
 //     "createdAt": "…", "updatedAt": "…",
 //     "nodes": [
 //       { "line": "", "move": 4, "note": "Centre." },
-//       { "line": "4", "note": "…", "refuted": { "1": "Loses the centre." } },
-//       { "line": "44", "winning": true, "note": "…" }
+//       { "line": "4", "note": "…", "replies": {
+//           "1": { "note": "Loses the centre.", "refuted": true },
+//           "3": { "note": "The main line." } } },
+//       { "line": "43", "move": 4, "winning": true, "note": "Easy win after this." },
+//       { "line": "44", "winning": true, "note": "Winning whatever I play." }
 //     ]
 //   }]
 // }
 //
 // A node is identified by "line": any legal move order reaching its position,
-// columns 1..7. "move" and the keys of "refuted" are columns on that same
+// columns 1..7. "move" and the keys of "replies" are columns on that same
 // board, and notes should mention columns as seen on that board. The app works
 // out the position key itself, so a file may use any move order and either
 // mirror image; lines and columns are kept as written. Two entries for the
 // same position are merged when they agree and rejected when they do not.
 // Unknown fields are rejected, so a misspelt field cannot silently lose data.
+//
+// "winning" ends the line: with a "move" it means "play this, then it is an
+// easy win"; without one, the position itself is winning.
+//
+// Version 1 files are still read. They had, instead of "replies",
+// "refuted": { "1": "Loses the centre." } (refuted replies only).
 
 import { Position, mirrorCol, textToMoves } from './game';
-import { sidePlayer, type NodeRecord, type Repertoire, type Side } from './model';
+import {
+  sidePlayer,
+  type NodeRecord,
+  type ReplyRecord,
+  type Repertoire,
+  type Side,
+} from './model';
 
 export const FORMAT = 'connect4-repertoire';
-export const VERSION = 1;
+export const VERSION = 2;
 
 interface FileNode {
   line: string;
   note?: string;
   move?: number;
   winning?: boolean;
-  refuted?: Record<string, string>;
+  replies?: Record<string, ReplyRecord>;
   updatedAt?: string;
 }
 
@@ -97,11 +112,14 @@ export function importFile(text: string): Repertoire[] {
   if (!Array.isArray(data.repertoires) || data.repertoires.length === 0) {
     throw new ImportError('The file holds no repertoire.');
   }
-  return data.repertoires.map((raw, i) => readRepertoire(raw, i));
+  const version = data.version;
+  return data.repertoires.map((raw, i) => readRepertoire(raw, i, version));
 }
 
 const REPERTOIRE_FIELDS = ['id', 'name', 'side', 'createdAt', 'updatedAt', 'nodes'];
-const NODE_FIELDS = ['line', 'note', 'move', 'winning', 'refuted', 'updatedAt'];
+const NODE_FIELDS = ['line', 'note', 'move', 'winning', 'replies', 'updatedAt'];
+const NODE_FIELDS_V1 = ['line', 'note', 'move', 'winning', 'refuted', 'updatedAt'];
+const REPLY_FIELDS = ['note', 'refuted'];
 
 function checkFields(raw: Record<string, unknown>, known: string[], where: string): void {
   const unknown = Object.keys(raw).filter((k) => !known.includes(k));
@@ -120,7 +138,7 @@ function readTime(value: unknown, fallback: string, where: string): string {
   return time.toISOString();
 }
 
-function readRepertoire(raw: unknown, index: number): Repertoire {
+function readRepertoire(raw: unknown, index: number, version: number): Repertoire {
   const where = `Repertoire ${index + 1}`;
   if (!isObject(raw)) throw new ImportError(`${where}: not an object.`);
   checkFields(raw, REPERTOIRE_FIELDS, where);
@@ -141,18 +159,24 @@ function readRepertoire(raw: unknown, index: number): Repertoire {
     nodes: new Map(),
   };
   raw.nodes.forEach((rawNode, i) => {
-    const node = readNode(rawNode, rep.meta.side, `${where}, node ${i + 1}`, now);
+    const node = readNode(rawNode, rep.meta.side, `${where}, node ${i + 1}`, now, version);
     const existing = rep.nodes.get(node.key);
     rep.nodes.set(node.key, existing ? merge(existing, node) : node);
   });
   return rep;
 }
 
-function readNode(raw: unknown, side: Side, where: string, now: string): NodeRecord {
+function readNode(
+  raw: unknown,
+  side: Side,
+  where: string,
+  now: string,
+  version: number,
+): NodeRecord {
   if (!isObject(raw)) throw new ImportError(`${where}: not an object.`);
   if (typeof raw.line !== 'string') throw new ImportError(`${where}: "line" is missing.`);
   const at = `${where} (line "${raw.line}")`;
-  checkFields(raw, NODE_FIELDS, at);
+  checkFields(raw, version === 1 ? NODE_FIELDS_V1 : NODE_FIELDS, at);
 
   let pos: Position;
   try {
@@ -197,39 +221,62 @@ function readNode(raw: unknown, side: Side, where: string, now: string): NodeRec
     if (pos.isOver) throw new ImportError(`${at}: the game is already over here.`);
     node.winning = true;
   }
-  if (raw.refuted !== undefined && raw.refuted !== null) {
-    if (!isObject(raw.refuted)) throw new ImportError(`${at}: "refuted" must be an object.`);
-    const entries = Object.entries(raw.refuted);
+  // Version 1: "refuted": { column: reason }. Version 2: "replies": { column: { note, refuted } }.
+  const field = version === 1 ? 'refuted' : 'replies';
+  const rawReplies = raw[field];
+  if (rawReplies !== undefined && rawReplies !== null) {
+    if (!isObject(rawReplies)) throw new ImportError(`${at}: "${field}" must be an object.`);
+    const entries = Object.entries(rawReplies);
     if (entries.length > 0) {
-      if (mine) throw new ImportError(`${at}: "refuted" is only allowed on the opponent's turn.`);
-      const refuted: Record<string, string> = {};
-      for (const [col, why] of entries) {
-        if (typeof why !== 'string') {
-          throw new ImportError(`${at}: the reason for reply ${col} must be text.`);
-        }
-        const symmetric = pos.orientation === 'symmetric';
-        addRefuted(refuted, readCol(col, 'a refuted reply'), why, symmetric);
+      if (mine) throw new ImportError(`${at}: "${field}" is only allowed on the opponent's turn.`);
+      const symmetric = pos.orientation === 'symmetric';
+      const replies: Record<string, ReplyRecord> = {};
+      for (const [col, value] of entries) {
+        const id = readCol(col, 'a reply');
+        addReply(replies, id, readReply(value, version, `${at}, reply ${col}`), symmetric);
       }
-      node.refuted = refuted;
+      if (Object.keys(replies).length > 0) node.replies = replies;
     }
   }
   return node;
+}
+
+function readReply(value: unknown, version: number, where: string): ReplyRecord {
+  if (version === 1) {
+    if (typeof value !== 'string') throw new ImportError(`${where}: the reason must be text.`);
+    return { note: value, refuted: true };
+  }
+  if (!isObject(value)) throw new ImportError(`${where}: must be an object.`);
+  checkFields(value, REPLY_FIELDS, where);
+  if (value.note !== undefined && typeof value.note !== 'string') {
+    throw new ImportError(`${where}: "note" must be text.`);
+  }
+  if (value.refuted !== undefined && typeof value.refuted !== 'boolean') {
+    throw new ImportError(`${where}: "refuted" must be true or false.`);
+  }
+  const reply: ReplyRecord = { note: value.note ?? '' };
+  if (value.refuted) reply.refuted = true;
+  return reply;
 }
 
 const joinText = (a: string, b: string): string =>
   !a.trim() || a === b ? b : !b.trim() ? a : `${a}\n${b}`;
 
 /** On a symmetric board a reply and its mirror are one reply: keep one entry. */
-function addRefuted(
-  refuted: Record<string, string>,
+function addReply(
+  replies: Record<string, ReplyRecord>,
   col: number,
-  why: string,
+  reply: ReplyRecord,
   symmetric: boolean,
 ): void {
+  if (reply.note === '' && !reply.refuted) return;
   const own = String(col);
   const other = String(mirrorCol(col - 1) + 1);
-  const id = own in refuted || !symmetric || !(other in refuted) ? own : other;
-  refuted[id] = id in refuted ? joinText(refuted[id], why) : why;
+  const id = own in replies || !symmetric || !(other in replies) ? own : other;
+  const before = replies[id];
+  const merged: ReplyRecord = { note: before ? joinText(before.note, reply.note) : reply.note };
+  if (before?.refuted || reply.refuted) merged.refuted = true;
+  replies[id] = merged;
 }
 
 /**
@@ -252,6 +299,16 @@ function merge(a: NodeRecord, b: NodeRecord): NodeRecord {
       `Lines "${a.line}" and "${b.line}" are the same position but choose different moves.`,
     );
   }
+  // "winning" says something about the entry's own move (or its lack of one),
+  // so it cannot be carried over to an entry that decided differently.
+  const decided = (n: NodeRecord) => n.move !== undefined || n.winning === true;
+  if (decided(a) && decided(b)) {
+    if ((a.winning === true) !== (b.winning === true) || (a.move === undefined) !== (bMove === undefined)) {
+      throw new ImportError(
+        `Lines "${a.line}" and "${b.line}" are the same position but disagree on move and "winning".`,
+      );
+    }
+  }
   const out: NodeRecord = {
     key: a.key,
     line: a.line,
@@ -261,12 +318,12 @@ function merge(a: NodeRecord, b: NodeRecord): NodeRecord {
   const move = a.move ?? bMove;
   if (move !== undefined) out.move = move;
   if (a.winning || b.winning) out.winning = true;
-  if (a.refuted || b.refuted) {
-    const refuted = { ...(a.refuted ?? {}) };
-    for (const [col, why] of Object.entries(b.refuted ?? {})) {
-      addRefuted(refuted, toA(Number(col)), why, symmetric);
+  if (a.replies || b.replies) {
+    const replies = { ...(a.replies ?? {}) };
+    for (const [col, reply] of Object.entries(b.replies ?? {})) {
+      addReply(replies, toA(Number(col)), reply, symmetric);
     }
-    out.refuted = refuted;
+    out.replies = replies;
   }
   return out;
 }

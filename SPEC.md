@@ -25,21 +25,30 @@ win. The app keeps the tree, the notes, and an exact picture of what is still op
 **My position**
 - The one chosen move (none yet, if not analysed).
 - A note explaining the move.
-- Or, instead of a move: marked **winning**, with an optional note on why. This ends the line.
+- Optionally, with the move: **easy win from here**. The line ends after the move; the opponent's
+  replies to it do not have to be covered.
+- Or, with no move at all: marked **winning**, with an optional note on why. This also ends the
+  line.
 
 **Opponent position**
-- A note (for example, why the reply must be A or B).
-- For each legal reply, one of:
-  - **not looked at yet**;
-  - **refuted**: a short text saying why it loses easily. No further tree;
-  - **continued**: the reply leads to a child node (a "my position") that is analysed further.
+- A note about the replies in general (for example, why the reply must be A or B).
+- For each legal reply:
+  - a note, whatever its state;
+  - one of three states:
+    - **not looked at yet**;
+    - **refuted**: it loses easily, and the note says why. No further tree;
+    - **continued**: the reply leads to a child node (a "my position") that is analysed further.
 
 There are no alternative moves, no pattern tags, and no manual status field.
 
+Whatever lies beyond a line's end (after an easy-win move, a winning position or a refuted reply)
+is not part of the tree: it is not counted or listed, though anything saved there is kept. The
+"easy win" mark belongs to its move: replacing or removing the move removes the mark.
+
 ## Progress is computed
 
-- A "my position" is done when it is marked winning, or when its chosen move leads to a done
-  opponent position.
+- A "my position" is done when it is marked winning, when its chosen move is marked as an easy
+  win, or when its chosen move leads to a done opponent position.
 - An opponent position is done when every legal reply is refuted or leads to a done node.
 - Anything else is open.
 
@@ -49,11 +58,18 @@ count (done / total) for the whole repertoire.
 ## Screens (phone first)
 
 1. **Board screen** — the main one.
-   - The board. Tap a column to play a move. Back, forward, and "to start".
+   - The board. Back, forward, and "to start".
+   - Tapping a column plays the move at once. On my position inside the repertoire the tapped
+     column becomes my move. If the position already has a move, the app asks first: replace it,
+     just try the other move without saving, or cancel.
+   - An "Explore" switch: while it is on, tapped moves are tried out and never saved.
    - Under each column, the solver's score in the format of Pascal Pons's site: positive means
      the player to move wins, and the number says how early. Can be hidden.
-   - Below the board, what belongs to this node: on my position, the chosen move and note, and
-     "mark as winning"; on an opponent position, the note and the list of replies with their state.
+   - Below the board, first the move just played: after my move, its note and the "easy win from
+     here" mark; after an opponent reply, that reply's note and the "refuted" mark.
+   - Then what comes next: on my position, a prompt to play my move (or "winning already, no move
+     needed"); on an opponent position, the general note and the list of replies, each with its
+     state and note.
    - A clear marker for moves that leave the repertoire (exploring without saving).
 2. **Open work** — the list of open positions, each shown as a small board, tap to go there.
 3. **Tree** — the repertoire as a collapsible outline of moves, with done and open marked.

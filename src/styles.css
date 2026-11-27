@@ -309,8 +309,8 @@ main {
 
 .nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
   max-width: 420px;
   margin: 10px auto 0;
 }
@@ -470,9 +470,6 @@ textarea.note {
 }
 
 .reply {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
 }
@@ -481,33 +478,40 @@ textarea.note {
   border-top: 0;
 }
 
+.reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .reply button {
   min-height: 40px;
   padding: 0 10px;
   flex: none;
 }
 
+.reply button[aria-pressed='true'] {
+  border-color: var(--done);
+  color: var(--done);
+}
+
 .reply input {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  width: 100%;
   min-height: 40px;
+  margin-top: 6px;
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg);
 }
 
-.reply.editing {
-  flex-wrap: wrap;
-}
-
-.reply-text {
+.reply-state {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.reply.new .reply-text {
+.reply.new .reply-state {
   color: var(--muted);
 }
 
@@ -697,4 +701,101 @@ textarea.note {
 
 .mirror-hint {
   margin: 10px 0 0 !important;
+}
+
+.nav button {
+  padding: 0 4px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.nav button.on {
+  background: var(--open-bg);
+  border-color: var(--open);
+  color: var(--open);
+  font-weight: 600;
+}
+
+.panel.played {
+  border-left: 4px solid var(--accent);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--done);
+}
+
+.my-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quoted {
+  margin: 10px 0 0 !important;
+  padding-left: 10px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.panel .hint {
+  margin: 10px 0 0;
+}
+
+button.link {
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+  font-size: 0.85rem;
+}
+
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.dialog p {
+  margin: 0 0 6px;
 }
