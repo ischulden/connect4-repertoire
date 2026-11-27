@@ -1,8 +1,8 @@
 # Connect 4 repertoire
 
 A personal notebook for a Connect 4 opening repertoire. See [SPEC.md](SPEC.md) for what it is
-meant to do. This is slice 1: the tree, notes, computed progress, open-work list, tree view, and
-export/import. No solver and no cloud sync yet.
+meant to do. Built so far: the tree, notes, computed progress, open-work list, tree view,
+export/import, and the solver's scores under the columns. No cloud sync yet.
 
 On the board, tapping a column plays the move. On your own turn inside the repertoire the tapped
 column becomes your move; turn on "Explore" to try moves without saving them.
@@ -35,6 +35,25 @@ Things to know:
 - Installing to the home screen and offline use need a real `https` address. They come with
   hosting, not with this Wi-Fi setup.
 
+## Solver
+
+Under each column: the exact score of playing there, for the side to move, in the format of
+connect4.gamesolver.org. Positive wins, negative loses, 0 draws; a bigger number is an earlier
+win (22 minus the number of discs the winner will have played). "Hide scores" turns it off.
+
+- `assembly/solver.ts` is the solver, written in AssemblyScript and compiled to WebAssembly by
+  `npm run wasm` (run automatically before `dev`, `build` and `test`). It is this project's own
+  code, following the algorithm of Pascal Pons's tutorial at http://blog.gamesolver.org.
+- `public/book/7x6_small.book` (6.3 MB) is Pascal Pons's opening book, an unmodified copy from
+  https://github.com/PascalPons/connect4/releases/tag/book. His project is under the AGPL v3; see
+  `public/book/README.txt`. It is downloaded the first time scores are shown and then kept by the
+  browser (on `https` and `localhost`; over plain `http` on the Wi-Fi it is fetched again per
+  visit).
+- `src/solver/` holds the worker that runs the solver off the screen's thread, and the client that
+  remembers answers and drops work for positions already left.
+- `tests/solver-positions.txt` are positions with known scores sampled from the test sets
+  published with the tutorial.
+
 ## Test and build
 
 ```
@@ -55,6 +74,7 @@ Vite + TypeScript + Preact, no server.
 | `src/progress.ts` | Done/open rules, the open-work list |
 | `src/exchange.ts` | The export file format (described at the top of the file) and import checks |
 | `src/storage.ts` | The storage interface, with the on-device (IndexedDB) version |
+| `assembly/`, `src/solver/` | The solver and its worker (see above) |
 | `src/ui/` | The screens |
 
 ## Export file

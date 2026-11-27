@@ -4,9 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "wasm": "asc assembly/solver.ts -o src/solver/solver.wasm -O3 --runtime stub --noAssert",
+    "predev": "npm run wasm",
     "dev": "vite",
+    "prebuild": "npm run wasm",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "pretest": "npm run wasm",
     "test": "vitest run"
   },
   "dependencies": {
@@ -14,6 +18,8 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.11",
+    "assemblyscript": "^0.28.20",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

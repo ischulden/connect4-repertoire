@@ -10,6 +10,7 @@ import {
   type Repertoire,
 } from '../model';
 import { analyse } from '../progress';
+import { SolverClient, type Evaluation } from '../solver/client';
 import { IndexedDbStorage, MemoryStorage, type Storage } from '../storage';
 import { Backup } from './Backup';
 import { Board } from './Board';
@@ -20,6 +21,9 @@ import { TreeView } from './TreeView';
 
 const ACTIVE_KEY = 'c4r.activeRepertoire';
 const LINE_KEY = 'c4r.line';
+const SCORES_KEY = 'c4r.scores';
+/** The opening book, next to index.html. Downloaded on first use, not with the app. */
+const BOOK_PATH = 'book/7x6_small.book';
 
 function savedLine(): number[] {
   try {
@@ -51,6 +55,22 @@ async function openStorage(): Promise<{ storage: Storage; rep: Repertoire; onDev
   }
   localStorage.setItem(ACTIVE_KEY, rep.meta.id);
   return { storage, rep, onDevice };
+}
+
+/** One line under the board saying what the solver is doing. */
+function solverStatus(solver: SolverClient, evaluation: Evaluation | null): string {
+  if (evaluation?.state === 'unavailable') return `No scores: ${evaluation.reason}`;
+  if (evaluation?.state === 'ready') return 'Side to move: + wins, − loses';
+  const book = solver.book;
+  if (book.state === 'idle' || book.state === 'loading') {
+    const mb = (n: number) => (n / 1_000_000).toFixed(1);
+    const loaded = book.state === 'loading' ? book.loaded : 0;
+    const total = book.state === 'loading' ? book.total : 0;
+    return total > 0
+      ? `Getting the opening book: ${mb(loaded)} of ${mb(total)} MB…`
+      : 'Getting the opening book…';
+  }
+  return 'Computing…';
 }
 
 export function App() {
@@ -87,11 +107,33 @@ export function App() {
   const analysis = useMemo(() => (rep ? analyse(rep) : null), [rep, version]);
   const pos = useMemo(() => Position.fromMoves(moves), [moves]);
 
+  // The solver: scores under the columns, unless the user hid them.
+  const [showScores, setShowScores] = useState(() => localStorage.getItem(SCORES_KEY) !== 'off');
+  const [, redraw] = useState(0);
+  const solver = useRef<SolverClient | null>(null);
+  solver.current ??= new SolverClient(new URL(BOOK_PATH, document.baseURI).href, () =>
+    redraw((n) => n + 1),
+  );
+  useEffect(() => {
+    localStorage.setItem(SCORES_KEY, showScores ? 'on' : 'off');
+    // Leaving a position (or the board) stops the work on it.
+    if (showScores && tab === 'board' && rep) solver.current!.analyse(pos);
+    else solver.current!.stop();
+  }, [pos, showScores, tab, rep !== null]);
+
   if (!rep || !analysis) {
     return <div class="loading">{error ?? 'Loading…'}</div>;
   }
 
   const inRepertoire = analysis.info.has(pos.key);
+  // Only the scores computed for the board on screen; never those of the previous one.
+  const evaluation = solver.current.evaluationOf(pos);
+  // Under the columns: nothing for a finished game or when there is no answer,
+  // dots while the answer is on its way.
+  const shownScores =
+    pos.isOver || evaluation?.state === 'unavailable'
+      ? new Array<null>(7).fill(null)
+      : (evaluation?.scores ?? []);
 
   const goTo = (line: readonly number[]) => {
     setMoves([...line]);
@@ -233,7 +275,20 @@ export function App() {
               <span>{turn}</span>
               <span class="line">{lineText(moves)}</span>
             </div>
-            <Board pos={pos} onPlay={tap} chosen={chosenCols} />
+            <Board
+              pos={pos}
+              onPlay={tap}
+              chosen={chosenCols}
+              scores={showScores ? shownScores : undefined}
+            />
+            <div class="solver-bar">
+              <span class="solver-status" role="status">
+                {showScores && !pos.isOver ? solverStatus(solver.current, evaluation) : ''}
+              </span>
+              <button class="link" onClick={() => setShowScores(!showScores)}>
+                {showScores ? 'Hide scores' : 'Show scores'}
+              </button>
+            </div>
             <div class="nav">
               <button onClick={() => goTo([])} disabled={moves.length === 0}>
                 ⏮ Start

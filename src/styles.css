@@ -799,3 +799,41 @@ button.link {
 .dialog p {
   margin: 0 0 6px;
 }
+
+.col-scores .pending {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.col-scores .zero {
+  color: var(--muted);
+}
+
+.solver-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 0 6px;
+  min-height: 36px;
+}
+
+.solver-status {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.solver-bar button.link {
+  flex: none;
+  margin: 0;
+}
+
+.turn > span {
+  white-space: nowrap;
+}
+
+.turn .line {
+  min-width: 0;
+}

@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.local
 .claude/
+# Built from assembly/solver.ts by `npm run wasm`
+src/solver/solver.wasm

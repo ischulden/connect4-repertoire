@@ -77,13 +77,21 @@ count (done / total) for the whole repertoire.
 
 ## Solver
 
-- Exact result and score for every legal move in the current position.
-- Runs on the phone, inside the browser, without blocking the screen.
-- Based on Pascal Pons's solver. Early positions use a precomputed opening book, because solving
-  them live is too slow on a phone.
-- Shows "computing" while it works, and says so plainly when it cannot give an answer.
-- Open question: how far the available book covers, how large the download is, and its licence.
-  To be checked before the solver slice starts.
+- Exact result and score for every legal move in the current position, shown under the columns
+  for the board as displayed. Can be hidden; the choice is remembered.
+- Runs on the phone, inside the browser, in a background worker, without blocking the screen.
+  Work on a position the user has left is stopped. Finished answers are remembered per position
+  (shared with its mirror image) until the page is closed. Scores are never saved in the
+  repertoire.
+- The solver is the app's own code (WebAssembly), written from the algorithm in Pascal Pons's
+  tutorial "Solving Connect 4: how to build a perfect AI"; none of his code is used.
+- Early positions use Pascal Pons's precomputed opening book, because solving them live is too
+  slow. The book is downloaded on first use (not with the app) and kept by the browser.
+- Shows dots while a score is being computed, and says so plainly when it cannot give an answer.
+- Book facts, checked: two books exist. The large one (33.5 MB) holds positions up to 14 discs;
+  the small one (6.3 MB) holds a selection, mostly the hard ones, up to 16 discs. Neither holds
+  every early position; a position that is missing is solved live with the book's help. The app
+  ships the small one. The books come from an AGPL v3 project and carry no licence of their own.
 
 ## Storage
 

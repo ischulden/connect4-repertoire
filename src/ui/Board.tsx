@@ -6,10 +6,10 @@ interface BoardProps {
   /** Columns to mark as the repertoire's chosen move. */
   chosen?: number[];
   /**
-   * Solver score per column (slice 2). null for a column without a score;
-   * leave the whole prop out to hide the row.
+   * Solver score per column, for the player to move: null for a full column,
+   * undefined while it is being computed. Leave the prop out to hide the row.
    */
-  scores?: (number | null)[];
+  scores?: (number | null | undefined)[];
 }
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -52,11 +52,13 @@ export function Board({ pos, onPlay, chosen = [], scores }: BoardProps) {
       {scores && (
         <div class="col-scores">
           {range(COLS).map((c) => {
-            const s = scores[c];
-            const cls = s == null ? '' : s > 0 ? 'plus' : s < 0 ? 'minus' : 'zero';
+            // A full column never gets a score, so it shows nothing even while computing.
+            const s = pos.canPlay(c) || pos.isOver ? scores[c] : null;
+            const cls =
+              s === undefined ? 'pending' : s === null ? '' : s > 0 ? 'plus' : s < 0 ? 'minus' : 'zero';
             return (
               <span key={c} class={cls}>
-                {s == null ? '' : s > 0 ? `+${s}` : s}
+                {s === undefined ? '…' : s === null ? '' : s > 0 ? `+${s}` : s}
               </span>
             );
           })}
