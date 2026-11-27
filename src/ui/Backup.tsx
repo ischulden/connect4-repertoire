@@ -1,14 +1,18 @@
 import { useRef, useState } from 'preact/hooks';
 import { ImportError, exportFile, importFile } from '../exchange';
 import { hasContent, type Repertoire } from '../model';
+import type { SyncController } from '../sync/controller';
 import type { Ctx } from './context';
+import { SyncPanel } from './SyncPanel';
 
 const countSaved = (rep: Repertoire) => [...rep.nodes.values()].filter(hasContent).length;
 
-export function Backup({ ctx }: { ctx: Ctx }) {
+export function Backup({ ctx, sync }: { ctx: Ctx; sync: SyncController | null }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const saved = countSaved(ctx.rep);
+  const kind = sync?.status.kind ?? 'off';
+  const signedIn = kind !== 'off' && kind !== 'starting' && kind !== 'signed-out';
 
   const doExport = () => {
     const json = JSON.stringify(exportFile([ctx.rep]), null, 2);
@@ -26,17 +30,20 @@ export function Backup({ ctx }: { ctx: Ctx }) {
   const doImport = async (file: File) => {
     try {
       const reps = importFile(await file.text());
-      const incoming = reps.reduce((n, r) => n + countSaved(r), 0);
+      // One repertoire is shown: take the file's one for this side, else its first.
+      const chosen = reps.find((r) => r.meta.side === ctx.rep.meta.side) ?? reps[0];
+      const incoming = countSaved(chosen);
       if (
         saved > 0 &&
         !confirm(
           `Replace the current repertoire (${saved} positions with content) ` +
-            `with the file (${incoming} positions)? This cannot be undone.`,
+            `with the file (${incoming} positions)? This cannot be undone` +
+            (signedIn ? ', and with cloud sync on it replaces it on your other devices too.' : '.'),
         )
       ) {
         return;
       }
-      await ctx.replaceAll(reps);
+      await ctx.replaceAll(chosen);
       setMessage({ ok: true, text: `Imported ${incoming} positions from ${file.name}.` });
     } catch (e) {
       const text = e instanceof ImportError ? e.message : `Import failed: ${(e as Error).message}`;
@@ -46,11 +53,12 @@ export function Backup({ ctx }: { ctx: Ctx }) {
 
   return (
     <div class="screen">
+      {sync && <SyncPanel sync={sync} />}
       <section class="panel">
         <h2>Export</h2>
         <p>
           Saves the whole repertoire ({saved} positions with content) as one file. Keep a copy
-          somewhere safe: for now the repertoire lives only in this browser.
+          somewhere safe: it is your own backup, whether or not cloud sync is on.
         </p>
         <button class="wide primary" onClick={doExport}>
           Export to a file
@@ -58,7 +66,7 @@ export function Backup({ ctx }: { ctx: Ctx }) {
       </section>
       <section class="panel">
         <h2>Import</h2>
-        <p>Loads a repertoire file and replaces what is here.</p>
+        <p>Loads a repertoire file and replaces what is here{signedIn ? ' and in your account' : ''}.</p>
         <input
           ref={fileInput}
           type="file"

@@ -20,6 +20,6 @@ export interface Ctx {
   play: (col: number) => void;
   /** Runs one change to the repertoire and saves the changed node. */
   apply: (change: () => NodeRecord) => void;
-  /** Replaces everything with imported repertoires. */
-  replaceAll: (reps: Repertoire[]) => Promise<void>;
+  /** Replaces the contents of the repertoire with an imported one. */
+  replaceAll: (file: Repertoire) => Promise<void>;
 }

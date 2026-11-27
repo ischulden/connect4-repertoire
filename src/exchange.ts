@@ -36,6 +36,8 @@
 
 import { Position, mirrorCol, textToMoves } from './game';
 import {
+  MAX_NOTE,
+  MAX_REPLY_NOTE,
   sidePlayer,
   type NodeRecord,
   type ReplyRecord,
@@ -195,6 +197,9 @@ function readNode(
 
   if (raw.note !== undefined) {
     if (typeof raw.note !== 'string') throw new ImportError(`${at}: "note" must be text.`);
+    if (raw.note.length > MAX_NOTE) {
+      throw new ImportError(`${at}: the note is longer than ${MAX_NOTE} characters.`);
+    }
     node.note = raw.note;
   }
 
@@ -255,6 +260,9 @@ function readReply(value: unknown, version: number, where: string): ReplyRecord 
     throw new ImportError(`${where}: "refuted" must be true or false.`);
   }
   const reply: ReplyRecord = { note: value.note ?? '' };
+  if (reply.note.length > MAX_REPLY_NOTE) {
+    throw new ImportError(`${where}: the note is longer than ${MAX_REPLY_NOTE} characters.`);
+  }
   if (value.refuted) reply.refuted = true;
   return reply;
 }

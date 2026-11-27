@@ -2,7 +2,7 @@
 
 A personal notebook for a Connect 4 opening repertoire. See [SPEC.md](SPEC.md) for what it is
 meant to do. Built so far: the tree, notes, computed progress, open-work list, tree view,
-export/import, and the solver's scores under the columns. No cloud sync yet.
+export/import, the solver's scores under the columns, and optional cloud sync.
 
 On the board, tapping a column plays the move. On your own turn inside the repertoire the tapped
 column becomes your move; turn on "Explore" to try moves without saving them.
@@ -28,8 +28,8 @@ Open the "Local" address it prints (normally http://localhost:5173).
 
 Things to know:
 
-- The repertoire is saved inside the browser, separately for each address. The phone and the PC
-  do not share data, and if the PC's address changes (the router gives it a new one) the phone
+- The repertoire is saved inside the browser, separately for each address. Without cloud sync
+  the phone and the PC do not share data, and if the PC's address changes (the router gives it a new one) the phone
   starts empty. The data under the old address is not lost, but the simple fix is: **export a
   backup after each session** (Backup tab) and import it where needed.
 - Installing to the home screen and offline use need a real `https` address. They come with
@@ -53,6 +53,88 @@ win (22 minus the number of discs the winner will have played). "Hide scores" tu
   remembers answers and drops work for positions already left.
 - `tests/solver-positions.txt` are positions with known scores sampled from the test sets
   published with the tutorial.
+
+## Cloud sync
+
+Optional. Sign in with Google on the Backup screen and the repertoire is backed up in Firebase
+(free "Spark" plan) and kept the same on every device you sign in on. The merge rule is in
+[SPEC.md](SPEC.md), "Merge rule". Until a Firebase project is configured the app works on the
+device only and shows sync as "not set up".
+
+### Setting up the Firebase project (once)
+
+The project `connect4-repertoire` exists and its config is in `src/firebase-config.ts`. Steps 1
+to 4, 6 and 7 are done; **step 5, publishing the rules, must be done before signing in**, and
+again whenever `firestore.rules` changes. The full list, for the record:
+
+In the [Firebase console](https://console.firebase.google.com):
+
+1. **Add project.** Any name. Google Analytics is not needed. Stay on the free Spark plan.
+2. **Build > Authentication > Get started > Sign-in method > Google > Enable.** Pick a support
+   email and save.
+3. **Authentication > Settings > Authorised domains > Add domain:** `ischulden.github.io`
+   (`localhost` is already there, for development).
+4. **Build > Firestore Database > Create database.** Standard edition, any nearby region,
+   "production mode" (locked).
+5. **Firestore Database > Rules:** replace the text with the contents of
+   [`firestore.rules`](firestore.rules) from this repo and press **Publish**.
+6. **Project settings (gear) > General > Your apps > Web (`</>`) > Register app.** Any nickname,
+   no Firebase Hosting. Copy the `firebaseConfig` values it shows.
+7. Put those values in [`src/firebase-config.ts`](src/firebase-config.ts) in place of `null`:
+
+   ```ts
+   const config: FirebaseWebConfig | null = {
+     apiKey: '…',
+     authDomain: '….firebaseapp.com',
+     projectId: '…',
+     appId: '…',
+   };
+   ```
+
+   Commit and push; the site redeploys. These values are public identifiers, not secrets: the
+   data is protected by the rules of step 5 and the domain list of step 3.
+
+Optional but sensible: in Google Cloud console > APIs & Services > Credentials, restrict the
+browser API key to the HTTP referrers `https://ischulden.github.io/*` and `http://localhost:*`.
+
+### How sign-in works, and its limits
+
+- Sign-in opens Google's page in a pop-up window (on a phone: a new tab that closes itself). The
+  redirect method, which Firebase prefers on phones, does not work on a site that is not served
+  by Firebase Hosting, because browsers block the cross-site storage it relies on, and a GitHub
+  Pages site cannot serve the helper pages that would fix it. If the browser blocks the pop-up,
+  allow pop-ups for the site and tap "Sign in" again.
+- Not tried yet: sign-in from an app installed to the home screen. If the pop-up cannot open
+  there, sign in once in the normal browser.
+- You stay signed in on that browser until you sign out. Signing out leaves the repertoire on
+  the device.
+
+### How it is stored
+
+```
+users/{uid}/repertoires/{repertoireId}               name, side, times
+users/{uid}/repertoires/{repertoireId}/nodes/{key}   one document per position
+```
+
+One document per position keeps every change small and far below Firestore's 1 MB document
+limit. A sync reads only the positions changed since the last one. `src/sync/` holds the code:
+`merge.ts` (the rule), `engine.ts` (pull, merge, push), `firebase.ts` (the only file that uses
+the Firebase SDK, loaded only when a project is configured), `state.ts` (what the device
+remembers between syncs), `controller.ts` (when to sync, and the status shown).
+
+### Testing sync without a real project
+
+Needs Java, for the Firebase emulators (downloaded on first use).
+
+```
+npm run test:rules
+```
+
+runs `firestore.rules` and a two-device sync through the real Firestore code against the local
+emulators. To try it by hand: `npm run emulators` in one terminal and `npm run dev:emulator` in
+another, then open `http://localhost:5173/?user=me` and `http://127.0.0.1:5173/?user=me` as two
+"devices" (two addresses, so two separate device storages). "Sign in" then signs in a made-up
+account named by `?user=`; no real project is contacted.
 
 ## Test and build
 

@@ -4,3 +4,6 @@ dist/
 .claude/
 # Built from assembly/solver.ts by `npm run wasm`
 src/solver/solver.wasm
+firestore-debug.log
+firebase-debug.log
+ui-debug.log

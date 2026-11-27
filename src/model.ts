@@ -21,6 +21,10 @@ import {
 
 export type Side = 'first' | 'second';
 
+/** Longest note on a position, and on one reply. The cloud's rules refuse a longer note. */
+export const MAX_NOTE = 20_000;
+export const MAX_REPLY_NOTE = 2_000;
+
 export interface RepertoireMeta {
   id: string;
   name: string;
@@ -183,8 +187,8 @@ function baseNode(rep: Repertoire, pos: Position): NodeRecord {
 
 function commit(rep: Repertoire, node: NodeRecord): NodeRecord {
   // Only the node's own time changes: the header's time is for header changes
-  // (name, side), so a later sync can merge the two separately.
-  node.updatedAt = new Date().toISOString();
+  // (name, side), so sync can merge the two separately.
+  node.updatedAt = stampAfter(rep.nodes.get(node.key)?.updatedAt);
   rep.nodes.set(node.key, node);
   return node;
 }
@@ -248,4 +252,16 @@ export function setReply(
 /** The position a node's line leads to. */
 export function nodePosition(node: NodeRecord): Position {
   return Position.fromMoves(textToMoves(node.line));
+}
+
+/**
+ * The time to stamp on a change made now: the clock, but always later than
+ * the version being changed, so an edit made after seeing a newer version
+ * from another device wins over it even if this device's clock runs behind.
+ */
+export function stampAfter(previous: string | undefined, now: Date = new Date()): string {
+  const clock = now.toISOString();
+  if (!previous || clock > previous) return clock;
+  const time = Date.parse(previous);
+  return Number.isNaN(time) ? clock : new Date(time + 1).toISOString();
 }

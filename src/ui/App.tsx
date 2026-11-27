@@ -11,6 +11,8 @@ import {
 } from '../model';
 import { analyse } from '../progress';
 import { SolverClient, type Evaluation } from '../solver/client';
+import { SyncController, statusLabel } from '../sync/controller';
+import { replaceContents } from '../sync/replace';
 import { IndexedDbStorage, MemoryStorage, type Storage } from '../storage';
 import { Backup } from './Backup';
 import { Board } from './Board';
@@ -88,6 +90,10 @@ export function App() {
   // A tapped column that would replace the chosen move, waiting for an answer.
   const [replacing, setReplacing] = useState<number | null>(null);
   const askedToPersist = useRef(false);
+  // Cloud sync. Idle unless a Firebase project is configured and someone signs in.
+  const repRef = useRef<Repertoire | null>(null);
+  repRef.current = rep;
+  const sync = useRef<SyncController | null>(null);
 
   useEffect(() => {
     openStorage().then(
@@ -95,6 +101,18 @@ export function App() {
         storage.current = opened.storage;
         setOnDevice(opened.onDevice);
         setRep(opened.rep);
+        repRef.current = opened.rep;
+        sync.current = new SyncController(opened.storage, {
+          getRep: () => repRef.current,
+          onChange: () => setVersion((v) => v + 1),
+          onRekey: (_oldId, newId) => localStorage.setItem(ACTIVE_KEY, newId),
+          confirmOtherAccount: () =>
+            confirm(
+              "This device's repertoire was synced with another Google account. " +
+                'Merge it into the account you just signed in with? Cancel signs you out again.',
+            ),
+        });
+        if (opened.onDevice) sync.current.start();
       },
       (e: Error) => setError(`Could not open the saved repertoire: ${e.message}`),
     );
@@ -160,8 +178,9 @@ export function App() {
     try {
       const node = change();
       setVersion((v) => v + 1);
-      storage.current!.saveNode(rep.meta, node).catch((e: Error) =>
-        setError(`Saving failed: ${e.message}`),
+      storage.current!.saveNode(rep.meta, node).then(
+        () => sync.current?.edited(),
+        (e: Error) => setError(`Saving failed: ${e.message}`),
       );
       if (!askedToPersist.current) {
         askedToPersist.current = true;
@@ -173,14 +192,30 @@ export function App() {
     }
   };
 
-  const replaceAll = async (reps: Repertoire[]) => {
+  // Import. A file for the same side replaces the contents of the current
+  // repertoire, which keeps its identity: with cloud sync on, the import then
+  // travels to the other devices like any other change.
+  const replaceAll = async (file: Repertoire) => {
     const store = storage.current!;
-    if (!reps.some((r) => r.meta.id === rep.meta.id)) await store.deleteRepertoire(rep.meta.id);
-    for (const r of reps) await store.saveRepertoire(r);
-    localStorage.setItem(ACTIVE_KEY, reps[0].meta.id);
-    setRep(reps[0]);
+    if (file.meta.side === rep.meta.side) {
+      replaceContents(rep, file);
+      await store.saveRepertoire(rep);
+    } else {
+      const kind = sync.current?.status.kind ?? 'off';
+      if (kind !== 'off' && kind !== 'signed-out') {
+        throw new Error(
+          'This file is a repertoire for the other side. Sign out of cloud sync before importing it.',
+        );
+      }
+      await store.deleteRepertoire(rep.meta.id);
+      await store.saveRepertoire(file);
+      localStorage.setItem(ACTIVE_KEY, file.meta.id);
+      setRep(file);
+      repRef.current = file;
+    }
     setVersion((v) => v + 1);
     goTo([]);
+    sync.current?.edited();
   };
 
   // A tap on the board. On my turn inside the repertoire it is my move: it is
@@ -207,6 +242,7 @@ export function App() {
   };
 
   const ctx: Ctx = { rep, analysis, pos, inRepertoire, explore, goTo, play, apply, replaceAll };
+  const syncLabel = sync.current ? statusLabel(sync.current.status) : '';
   const last = lastMove(ctx);
 
   const pick = (line: number[]) => {
@@ -248,6 +284,15 @@ export function App() {
     <div class="app">
       <header class="top">
         <h1>{rep.meta.name}</h1>
+        {syncLabel && (
+          <button
+            class={`sync-chip ${sync.current!.status.kind}`}
+            title="Cloud sync"
+            onClick={() => setTab('backup')}
+          >
+            {syncLabel}
+          </button>
+        )}
         <div class="progress" title="Positions done / all positions in the repertoire">
           <span>
             {analysis.done} / {analysis.total} done
@@ -348,7 +393,7 @@ export function App() {
         )}
         {tab === 'open' && <OpenList ctx={ctx} onPick={pick} />}
         {tab === 'tree' && <TreeView ctx={ctx} onPick={pick} />}
-        {tab === 'backup' && <Backup ctx={ctx} />}
+        {tab === 'backup' && <Backup ctx={ctx} sync={sync.current} />}
       </main>
 
       {replacing !== null && (

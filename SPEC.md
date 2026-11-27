@@ -95,11 +95,47 @@ count (done / total) for the whole repertoire.
 
 ## Storage
 
-- Slice 1 and 2: saved on the device, works offline.
-- Slice 3: synced to a free cloud database with Google sign-in, so the phone and PC show the same
-  data and it is backed up.
-- Export and import as one JSON file at all times. The same format is used later to load the
-  analysis converted from the Word document.
+- The repertoire is saved on the device and works offline. The device copy is always the working
+  copy.
+- Cloud sync is optional: sign in with Google and the repertoire is backed up in a free cloud
+  database (Firebase) and is the same on phone and PC. Without signing in, nothing leaves the
+  device.
+- Edits made offline are kept on the device and sent when the connection is back. A small label
+  at the top shows the state: not signed in, syncing, synced, offline (with the number of changes
+  waiting), or error.
+- Export and import as one JSON file at all times, as the user's own backup. The same format is
+  used later to load the analysis converted from the Word document. Importing a file replaces the
+  contents of the current repertoire, and with sync on that replacement reaches the other devices.
+
+### Merge rule
+
+- The unit is one position. Each position carries the time of its last change. When two versions
+  of a position meet, **the later one wins, whole**.
+- Clearing something (a note, a move, a refutation) is a change like any other, with its own time,
+  so it travels and wins the same way. Positions are never removed.
+- An edit is always stamped later than the version it changes, so an edit made after seeing a
+  change from the other device wins over it even if this device's clock is behind.
+- The cloud enforces the rule itself: it refuses a version that is not newer than the one it has.
+- A device uploads a position only if the cloud still holds the version that device last saw.
+  If it has changed in between, the device first fetches it and merges, so a change made
+  elsewhere is never overwritten unseen.
+- **Nothing is dropped silently.** If the version that loses held something that was written
+  independently (both devices changed the same position without having seen each other's
+  change), it is set aside and listed under "Changed on both sides" on the Backup screen, where
+  it can be restored or dismissed.
+- One repertoire per side per account. On the first sign-in of a device:
+  - the account has no repertoire for that side: the device's repertoire is uploaded;
+  - the device has nothing of its own: the account's repertoire is downloaded;
+  - both have content: they are merged position by position with the rule above, the device's
+    repertoire takes the identity of the one in the account, and a message says how many
+    positions came down, went up, and were changed on both sides.
+- Known limits: a device whose clock is wrong by hours can win or lose a conflict it should not
+  have (the loser is still set aside); an edit stamped more than a day ahead is refused by the
+  cloud and re-stamped by the device. A note is limited to 20,000 characters, a reply's note to
+  2,000. The list of set-aside versions lives on the device that made it, not in the cloud.
+  A file for the other side can only be imported while signed out.
+  Sync runs while the app is open (after an edit, when the connection returns, when the app comes
+  back to the front, and every minute), not in the background.
 
 ## Hosting and accounts
 

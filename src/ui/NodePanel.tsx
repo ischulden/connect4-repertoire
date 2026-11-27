@@ -12,6 +12,7 @@ import {
   setWinning,
 } from '../model';
 import { replies } from '../progress';
+import { MAX_NOTE, MAX_REPLY_NOTE } from '../model';
 import type { Ctx } from './context';
 
 // Below the board there are up to two panels:
@@ -41,6 +42,7 @@ function NoteBox(props: NoteBoxProps) {
         rows={Math.max(2, lines + 1)}
         placeholder={props.placeholder}
         value={props.value}
+        maxLength={MAX_NOTE}
         onInput={(e) => props.onChange((e.target as HTMLTextAreaElement).value)}
       />
     </>
@@ -331,6 +333,7 @@ function OpponentTurn({ ctx }: { ctx: Ctx }) {
               </div>
               <input
                 type="text"
+                maxLength={MAX_REPLY_NOTE}
                 value={r.note}
                 aria-label={`Note on reply ${label(r.col)}`}
                 placeholder={refuted ? 'Why it loses easily' : 'Note on this reply'}
