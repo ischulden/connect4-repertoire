@@ -71,7 +71,12 @@ count (done / total) for the whole repertoire.
      needed"); on an opponent position, the general note and the list of replies, each with its
      state and note.
    - A clear marker for moves that leave the repertoire (exploring without saving).
-2. **Open work** — the list of open positions, each shown as a small board, tap to go there.
+2. **Open work** — the roots of the open work, each shown as a small board, tap to go there.
+   A root is a position where something is missing for its own reason: an opponent position
+   with unanswered replies (one root, however many replies), a position of mine with a note but
+   no chosen move, or a line that ends in a loss or draw. Positions that are open only because
+   of something below them are not listed. The list covers the whole repertoire or only the
+   part below the position on the board.
 3. **Tree** — the repertoire as a collapsible outline of moves, with done and open marked.
 4. **Backup** — export the repertoire to a file, import it back.
 

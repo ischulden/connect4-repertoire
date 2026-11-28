@@ -64,7 +64,54 @@ export function replies(rep: Repertoire, pos: Position): Reply[] {
   });
 }
 
-export function analyse(rep: Repertoire): Analysis {
+/**
+ * A place where work is missing, for its own reason and not because of
+ * something below it:
+ * - 'replies': an opponent position with replies nobody has looked at;
+ * - 'move': a position of mine that has a note but no chosen move;
+ * - 'lost' / 'draw': a line that ends badly, so an earlier move must change.
+ */
+export interface OpenRoot {
+  key: string;
+  path: number[];
+  kind: 'replies' | 'move' | 'lost' | 'draw';
+  /** For 'replies': the unanswered replies, as column indexes on `path`'s board. */
+  missing: number[];
+}
+
+/**
+ * The roots of the open work in an analysis. Several unanswered replies to one
+ * opponent position are one root, since they are solved in one place.
+ */
+export function openRoots(rep: Repertoire, analysis: Analysis): OpenRoot[] {
+  const roots = new Map<string, OpenRoot>();
+  for (const n of analysis.open) {
+    const parentPath = n.path.slice(0, -1);
+    const parent = n.path.length > 0 ? Position.fromMoves(parentPath) : null;
+    const untouched = n.state === 'unchosen' && !hasContent(rep.nodes.get(n.key));
+    // An untouched position of mine is the opponent's unanswered reply: the
+    // work belongs to the opponent position above it, if that one is in view.
+    if (untouched && parent && analysis.info.has(parent.key)) {
+      let root = roots.get(parent.key);
+      if (!root) {
+        root = { key: parent.key, path: parentPath, kind: 'replies', missing: [] };
+        roots.set(parent.key, root);
+      }
+      root.missing.push(n.path[n.path.length - 1]);
+    } else {
+      const kind = n.state === 'lost' ? 'lost' : n.state === 'draw' ? 'draw' : 'move';
+      roots.set(n.key, { key: n.key, path: n.path, kind, missing: [] });
+    }
+  }
+  for (const r of roots.values()) r.missing.sort((a, b) => a - b);
+  return [...roots.values()].sort((a, b) => a.path.length - b.path.length);
+}
+
+/**
+ * Works out progress for the whole repertoire, or with `start` for the part of
+ * it at and below one position.
+ */
+export function analyse(rep: Repertoire, start: Position = Position.empty()): Analysis {
   const info = new Map<string, NodeInfo>();
   const me = sidePlayer(rep.meta.side);
 
@@ -110,7 +157,7 @@ export function analyse(rep: Repertoire): Analysis {
     return entry.done;
   };
 
-  visit(Position.empty());
+  visit(start);
 
   const all = [...info.values()];
   const open = all

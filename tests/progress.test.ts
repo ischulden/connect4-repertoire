@@ -11,7 +11,7 @@ import {
   setWinning,
   type Repertoire,
 } from '../src/model';
-import { analyse, replies } from '../src/progress';
+import { analyse, openRoots, replies } from '../src/progress';
 
 const at = (line: string) => Position.fromMoves(textToMoves(line));
 const col = (n: number) => n - 1;
@@ -319,5 +319,62 @@ describe('progress rules', () => {
     expect(() => refute(rep, at(''), col(4), 'x')).toThrow();
     expect(() => setWinning(rep, at('4545454'), true)).toThrow();
     expect(() => setMove(rep, at('444444'), col(4))).toThrow();
+  });
+});
+
+describe('roots of the open work', () => {
+  it('an empty repertoire has one root: my first move', () => {
+    const rep = newRepertoire('Test', 'first');
+    expect(openRoots(rep, analyse(rep))).toEqual([
+      { key: at('').key, path: [], kind: 'move', missing: [] },
+    ]);
+  });
+
+  it('unanswered replies to one opponent position are one root', () => {
+    const rep = centreRepertoire();
+    const roots = openRoots(rep, analyse(rep));
+    expect(roots.length).toBe(1);
+    expect(roots[0].kind).toBe('replies');
+    expect(roots[0].path).toEqual([3]);
+    // 1=7, 2=6, 3=5 and 4 on the symmetric board after 4.
+    expect(roots[0].missing).toEqual([0, 1, 2, 3]);
+  });
+
+  it('a refuted or finished reply is not missing, and positions above are not roots', () => {
+    const rep = centreRepertoire();
+    refute(rep, at('4'), col(1), 'x');
+    setMove(rep, at('44'), col(4));
+    setWinning(rep, at('44'), true);
+    const roots = openRoots(rep, analyse(rep));
+    // Only the opponent position after 4 is a root; the start, although not
+    // done either, is open only because of what is below it.
+    expect(roots.map((r) => r.path)).toEqual([[3]]);
+    expect(roots[0].missing).toEqual([1, 2]);
+  });
+
+  it('a position of mine with a note but no move is its own root', () => {
+    const rep = centreRepertoire();
+    setNote(rep, at('43'), 'Not sure yet.');
+    const roots = openRoots(rep, analyse(rep));
+    const mine = roots.find((r) => r.kind === 'move')!;
+    expect(mine.path).toEqual([3, 2]);
+    expect(roots.find((r) => r.kind === 'replies')!.missing).toEqual([0, 1, 3]);
+  });
+
+  it('can be limited to the part below one position', () => {
+    const rep = centreRepertoire();
+    setMove(rep, at('44'), col(4));
+    setMove(rep, at('43'), col(4));
+    setWinning(rep, at('43'), true);
+    // Whole repertoire: after 4 (replies 1 and 2 unanswered) and after 444.
+    expect(openRoots(rep, analyse(rep)).map((r) => r.path)).toEqual([[3], [3, 3, 3]]);
+    // Below 44 only: the position after 444.
+    const below = analyse(rep, at('44'));
+    expect(openRoots(rep, below).map((r) => r.path)).toEqual([[3, 3, 3]]);
+    expect(below.info.has(at('4').key)).toBe(false);
+    // Below a finished line: nothing.
+    expect(openRoots(rep, analyse(rep, at('43')))).toEqual([]);
+    // Below an untouched position of mine: that position itself.
+    expect(openRoots(rep, analyse(rep, at('42'))).map((r) => r.kind)).toEqual(['move']);
   });
 });

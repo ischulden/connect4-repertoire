@@ -9,7 +9,7 @@ import {
   type NodeRecord,
   type Repertoire,
 } from '../model';
-import { analyse } from '../progress';
+import { analyse, openRoots } from '../progress';
 import { SolverClient, type Evaluation } from '../solver/client';
 import { SyncController, statusLabel } from '../sync/controller';
 import { replaceContents } from '../sync/replace';
@@ -123,6 +123,10 @@ export function App() {
   }, [moves]);
 
   const analysis = useMemo(() => (rep ? analyse(rep) : null), [rep, version]);
+  const openCount = useMemo(
+    () => (rep && analysis ? openRoots(rep, analysis).length : 0),
+    [rep, analysis],
+  );
   const pos = useMemo(() => Position.fromMoves(moves), [moves]);
 
   // The solver: scores under the columns, unless the user hid them.
@@ -426,7 +430,7 @@ export function App() {
         {(
           [
             ['board', 'Board'],
-            ['open', `Open (${analysis.open.length})`],
+            ['open', `Open (${openCount})`],
             ['tree', 'Tree'],
             ['backup', 'Backup'],
           ] as const
