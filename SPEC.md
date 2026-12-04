@@ -51,6 +51,10 @@ is not part of the tree: it is not counted or listed, though anything saved ther
   win, or when its chosen move leads to a done opponent position.
 - An opponent position is done when every legal reply is refuted or leads to a done node.
 - Anything else is open.
+- Solved once, solved by every move order: the board that an easy-win move or a refuted reply
+  leads to is done however it is reached, mirror image included. The Board screen says so there
+  and links to the move order that closed it. On my turn, a ✓ under a column marks a move that
+  reaches a board already solved.
 
 The app shows the open positions, so the user always knows what is left to analyse, and a simple
 count (done / total) for the whole repertoire.

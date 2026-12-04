@@ -13,6 +13,7 @@ import {
 } from '../model';
 import { replies } from '../progress';
 import { MAX_NOTE, MAX_REPLY_NOTE } from '../model';
+import { lineText } from './OpenList';
 import type { Ctx } from './context';
 
 // Below the board there are up to two panels:
@@ -82,8 +83,11 @@ export function NodePanel({ ctx, last }: { ctx: Ctx; last: LastMove }) {
   const node = rep.nodes.get(pos.key);
   const info = analysis.info.get(pos.key);
 
+  // Solved through another move order: an easy win or a refutation leads to this board.
+  const closedBy = analysis.closed.get(pos.key);
+
   let next = null;
-  if (ctx.inRepertoire) {
+  if (ctx.inRepertoire && !closedBy) {
     if (pos.isOver) {
       const text =
         info?.state === 'won'
@@ -107,6 +111,19 @@ export function NodePanel({ ctx, last }: { ctx: Ctx; last: LastMove }) {
             ? 'Easy win from here: the line ends, the replies need no covering.'
             : 'This reply is refuted: the line ends here.'}
         </p>
+      </section>
+    );
+  } else if (closedBy) {
+    next = (
+      <section class="panel done">
+        <h2>Already solved</h2>
+        <p>
+          You closed this same board through another move order: <b>{lineText(closedBy)}</b>.
+          Nothing more is needed here.
+        </p>
+        <button class="wide" onClick={() => ctx.goTo(closedBy)}>
+          Show that move order
+        </button>
       </section>
     );
   } else if (hasContent(node)) {

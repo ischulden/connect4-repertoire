@@ -10,11 +10,13 @@ interface BoardProps {
    * undefined while it is being computed. Leave the prop out to hide the row.
    */
   scores?: (number | null | undefined)[];
+  /** Columns whose move leads to a board that is already solved. */
+  solved?: number[];
 }
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-export function Board({ pos, onPlay, chosen = [], scores }: BoardProps) {
+export function Board({ pos, onPlay, chosen = [], scores, solved = [] }: BoardProps) {
   const last = pos.moves.length > 0 ? pos.moves[pos.moves.length - 1] : -1;
   const lastRow = last >= 0 ? pos.columns[last].length - 1 : -1;
   const win = pos.winningCells();
@@ -44,8 +46,12 @@ export function Board({ pos, onPlay, chosen = [], scores }: BoardProps) {
       </div>
       <div class="col-labels" aria-hidden="true">
         {range(COLS).map((c) => (
-          <span key={c} class={chosen.includes(c) ? 'chosen' : ''}>
+          <span
+            key={c}
+            class={[chosen.includes(c) ? 'chosen' : '', solved.includes(c) ? 'solved' : ''].join(' ')}
+          >
             {c + 1}
+            {solved.includes(c) ? ' ✓' : ''}
           </span>
         ))}
       </div>

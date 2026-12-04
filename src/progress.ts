@@ -8,15 +8,28 @@
 //   a done position;
 // - anything else is open.
 // A finished game counts as done only if the repertoire's side won it.
+//
+// Solved once, solved everywhere: "easy win" after my move and "refuted" are
+// judgements about the board they lead to. That board is done by whatever move
+// order it is reached, mirror image included (state 'closed').
 
 import { Position } from './game';
-import { chosenMove, hasContent, isMine, replyRecord, sidePlayer, type Repertoire } from './model';
+import {
+  chosenMove,
+  hasContent,
+  isMine,
+  nodePosition,
+  replyRecord,
+  sidePlayer,
+  type Repertoire,
+} from './model';
 
 export type NodeState =
   | 'winning' // my position, marked as winning; with or without a chosen move
   | 'chosen' // my position with a chosen move
   | 'unchosen' // my position, nothing decided yet: this is the work to do
   | 'replies' // opponent position
+  | 'closed' // solved through another move order: an easy win or a refutation leads here
   | 'won' // game over, my side won
   | 'lost' // game over, the opponent won
   | 'draw'; // game over, board full
@@ -37,6 +50,11 @@ export interface Analysis {
   open: NodeInfo[];
   total: number;
   done: number;
+  /**
+   * The boards that an "easy win" move or a refuted reply leads to, by key,
+   * each with one move order that closes it (ending with that move).
+   */
+  closed: Map<string, number[]>;
 }
 
 export type ReplyState = 'new' | 'refuted' | 'continued';
@@ -111,9 +129,34 @@ export function openRoots(rep: Repertoire, analysis: Analysis): OpenRoot[] {
  * Works out progress for the whole repertoire, or with `start` for the part of
  * it at and below one position.
  */
+/** The boards closed by an "easy win" move or a refuted reply anywhere in the repertoire. */
+export function closedBoards(rep: Repertoire): Map<string, number[]> {
+  const closed = new Map<string, number[]>();
+  const add = (after: Position) => {
+    const known = closed.get(after.key);
+    // Keep the smallest move order, so the answer does not depend on storage order.
+    if (!known || after.moves.join('') < known.join('')) closed.set(after.key, [...after.moves]);
+  };
+  for (const node of rep.nodes.values()) {
+    const pos = nodePosition(node);
+    if (pos.isOver) continue;
+    if (isMine(rep, pos)) {
+      const move = chosenMove(rep, pos);
+      if (node.winning && move !== null && pos.canPlay(move)) {
+        const after = pos.play(move);
+        if (!after.isOver) add(after);
+      }
+    } else {
+      for (const r of replies(rep, pos)) if (r.state === 'refuted' && !r.child.isOver) add(r.child);
+    }
+  }
+  return closed;
+}
+
 export function analyse(rep: Repertoire, start: Position = Position.empty()): Analysis {
   const info = new Map<string, NodeInfo>();
   const me = sidePlayer(rep.meta.side);
+  const closed = closedBoards(rep);
 
   const visit = (pos: Position): boolean => {
     const seen = info.get(pos.key);
@@ -134,6 +177,9 @@ export function analyse(rep: Repertoire, start: Position = Position.empty()): An
       entry.done = pos.winner === me;
     } else if (pos.isFull) {
       entry.state = 'draw';
+    } else if (closed.has(pos.key)) {
+      entry.state = 'closed';
+      entry.done = true;
     } else if (entry.mine) {
       const node = rep.nodes.get(pos.key);
       const move = chosenMove(rep, pos);
@@ -163,5 +209,5 @@ export function analyse(rep: Repertoire, start: Position = Position.empty()): An
   const open = all
     .filter((n) => n.state === 'unchosen' || n.state === 'lost' || n.state === 'draw')
     .sort((a, b) => a.path.length - b.path.length);
-  return { info, open, total: all.length, done: all.filter((n) => n.done).length };
+  return { info, open, total: all.length, done: all.filter((n) => n.done).length, closed };
 }

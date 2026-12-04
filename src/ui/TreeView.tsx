@@ -108,7 +108,9 @@ function MyRow(props: { s: Shared; pos: Position; label: string; replyNote?: str
       ? winningMove !== null
         ? `${winningMove + 1}, easy win`
         : 'winning'
-      : info.state === 'lost'
+      : info.state === 'closed'
+        ? 'solved by another move order'
+        : info.state === 'lost'
         ? 'lost'
         : info.state === 'draw'
           ? 'draw'
@@ -160,6 +162,18 @@ function ReplyRows({ s, pos }: { s: Shared; pos: Position }) {
   if (!info) return null;
   if (!samePath(info.path, pos.moves)) {
     return <LinkRow s={s} label="Replies" targetKey={pos.key} />;
+  }
+  if (info.state === 'closed') {
+    return (
+      <div class="row refuted">
+        <span class="twisty" />
+        <Mark done={true} />
+        <button class="row-main" onClick={() => s.onPick([...pos.moves])}>
+          <span class="label">Solved by another move order</span>
+          <span class="snippet">{lineText(analysis.closed.get(pos.key) ?? [])}</span>
+        </button>
+      </div>
+    );
   }
   const note = rep.nodes.get(pos.key)?.note;
   const symmetric = pos.orientation === 'symmetric';

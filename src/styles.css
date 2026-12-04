@@ -528,6 +528,19 @@ textarea.note {
   white-space: nowrap;
 }
 
+/* ---- Moves that reach an already solved board ---- */
+
+.col-labels span.solved {
+  color: var(--done);
+  font-weight: 700;
+}
+
+.solved-hint {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* ---- Open work ---- */
 
 .scope {

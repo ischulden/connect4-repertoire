@@ -274,6 +274,15 @@ export function App() {
       ? pos.legalMoves().filter((c) => isChosenMove(rep, pos, c))
       : [];
   const mine = isMine(rep, pos);
+  // On my turn: the moves that reach a board I have already solved (a transposition).
+  const solvedCols =
+    mine && !pos.isOver
+      ? pos.legalMoves().filter((c) => {
+          const after = pos.play(c);
+          if (after.isOver) return false;
+          return analysis.closed.has(after.key) || analyse(rep, after).info.get(after.key)!.done;
+        })
+      : [];
   const turn = pos.winner
     ? pos.winner === (rep.meta.side === 'first' ? 1 : 2)
       ? 'I won'
@@ -329,7 +338,13 @@ export function App() {
               onPlay={tap}
               chosen={chosenCols}
               scores={showScores ? shownScores : undefined}
+              solved={solvedCols}
             />
+            {solvedCols.length > 0 && (
+              <p class="solved-hint">
+                ✓ under a column: that move reaches a board you have already solved.
+              </p>
+            )}
             <div class="solver-bar">
               <span class="solver-status" role="status">
                 {showScores && !pos.isOver ? solverStatus(solver.current, evaluation) : ''}

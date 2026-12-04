@@ -378,3 +378,73 @@ describe('roots of the open work', () => {
     expect(openRoots(rep, analyse(rep, at('42'))).map((r) => r.kind)).toEqual(['move']);
   });
 });
+
+describe('solved once, solved by every move order', () => {
+  // The user's own case: the same board after ...6 5 2 1 and after ...2 1 6 5.
+  const base = '4444445623333';
+  const first = base + '652'; // my turn; I play 1 and call it an easy win
+  const second = base + '216'; // my turn; I play 5, reaching the same board
+
+  function twoOrders(): Repertoire {
+    const rep = newRepertoire('Test', 'first');
+    const moves = textToMoves(first + '1');
+    // Walk the first order down, choosing my moves along it.
+    for (let i = 0; i < moves.length; i += 2) {
+      setMove(rep, Position.fromMoves(moves.slice(0, i)), moves[i]);
+    }
+    setWinning(rep, at(first), true);
+    return rep;
+  }
+
+  it('the board after an easy-win move is done when another order reaches it', () => {
+    const rep = twoOrders();
+    const board = at(first + '1');
+    expect(at(second + '5').key).toBe(board.key);
+
+    // Before the second order chooses its move, the board is not in the tree.
+    let a = analyse(rep);
+    expect(a.closed.get(board.key)).toEqual(textToMoves(first + '1'));
+    expect(a.info.has(board.key)).toBe(false);
+
+    // The second order: opponent 2, me 1, opponent 6, me 5.
+    setMove(rep, at(base + '2'), col(1));
+    setMove(rep, at(second), col(5));
+    a = analyse(rep);
+    const info = a.info.get(board.key)!;
+    expect(info.state).toBe('closed');
+    expect(info.done).toBe(true);
+    // So the position before it, in the second order, is done too.
+    expect(a.info.get(at(second).key)!.done).toBe(true);
+    // And none of the board's replies is listed as open work.
+    expect(a.open.some((n) => n.path.length > second.length + 1 && n.path.join('').startsWith(textToMoves(second + '5').join('')))).toBe(false);
+
+    // Taking the easy-win mark away opens it again.
+    setWinning(rep, at(first), false);
+    a = analyse(rep);
+    expect(a.closed.has(board.key)).toBe(false);
+    expect(a.info.get(board.key)!.state).toBe('replies');
+    expect(a.info.get(board.key)!.done).toBe(false);
+  });
+
+  it('works for the mirror image too', () => {
+    const rep = twoOrders();
+    const mirror = (line: string) => [...line].map((ch) => String(8 - Number(ch))).join('');
+    expect(analyse(rep).closed.has(at(mirror(second + '5')).key)).toBe(true);
+  });
+
+  it('the board after a refuted reply is done when another order reaches it', () => {
+    // 4 4 5 3 and 4 3 5 4 are the same board, with me to move.
+    const rep = centreRepertoire();
+    setMove(rep, at('44'), col(5));
+    refute(rep, at('445'), col(3), 'Easy.');
+    setMove(rep, at('43'), col(5));
+    const board = at('4354');
+    expect(board.key).toBe(at('4453').key);
+    const a = analyse(rep);
+    expect(a.closed.get(board.key)).toEqual(textToMoves('4453'));
+    expect(a.info.get(board.key)!.state).toBe('closed');
+    expect(a.info.get(board.key)!.done).toBe(true);
+    // It is not listed as open work in the other order.
+    expect(a.open.some((n) => n.key === board.key)).toBe(false);
+  });
+});
